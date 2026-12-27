@@ -16,6 +16,10 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.application.similarity.service import (
+    find_similar_images,
+    hash_volume_for_similarity,
+)
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
@@ -110,6 +114,42 @@ if volumes:
     ]
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    st.subheader("Visually similar images")
+    st.caption("Candidate pairs only. Review the original files before drawing conclusions.")
+    similarity_threshold = st.slider(
+        "Maximum pHash distance (lower means more similar)",
+        min_value=0, max_value=20, value=6,
+        help="A 64-bit perceptual hash is compared by Hamming distance.",
+    )
+    if st.button("Calculate perceptual hashes for this volume"):
+        try:
+            with st.spinner("Analysing raster images in read-only mode…"):
+                summary = hash_volume_for_similarity(catalog, selected_id)
+            st.success(
+                f"Similarity analysis finished: {summary.processed:,} hashed, "
+                f"{summary.unchanged:,} already current, {summary.unsupported:,} unsupported, "
+                f"{summary.changed:,} changed, {summary.errors:,} errors."
+            )
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Similarity analysis did not complete: {type(exc).__name__}: {exc}")
+
+    similar_pairs = find_similar_images(
+        catalog, selected_id, max_distance=similarity_threshold
+    )
+    if similar_pairs:
+        st.write(f"Found {len(similar_pairs):,} candidate pairs.")
+        st.dataframe(
+            [
+                {"distance": pair.distance,
+                 "left_volume": pair.left[0], "left_path": pair.left[1],
+                 "right_volume": pair.right[0], "right_path": pair.right[1]}
+                for pair in similar_pairs
+            ],
+            use_container_width=True, hide_index=True,
+        )
+    else:
+        st.caption("No similar-image candidates recorded at this threshold.")
+
     st.subheader("Exact duplicates")
     if st.button("Calculate SHA-256 hashes for this volume"):
         try:

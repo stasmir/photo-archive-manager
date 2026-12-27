@@ -1,0 +1,118 @@
+"""Run with: streamlit run src/photo_archive/ui/app.py --server.address 127.0.0.1"""
+
+# ruff: noqa: I001
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import streamlit as st
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+
+from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.database.catalog import (
+    InventoryCatalog,
+    MediaFileRecord,
+    ScanJobRecord,
+    VolumeRecord,
+)
+from photo_archive.ui.presentation import default_catalog_path, inventory_csv, validate_scan_root
+
+
+st.set_page_config(page_title="Photo Archive Manager", page_icon="📷", layout="wide")
+st.title("Photo Archive Manager")
+st.caption("Local inventory · read-only source scanning · no cloud uploads")
+
+with st.sidebar:
+    st.header("Catalog")
+    catalog_path_text = st.text_input("Catalog database", value=str(default_catalog_path()))
+    st.caption("Choose a catalog location outside source folders. The default is your macOS application-data folder.")
+
+try:
+    catalog = InventoryCatalog(Path(catalog_path_text).expanduser())
+except (OSError, ValueError, SQLAlchemyError) as exc:
+    st.error(f"Cannot open catalog: {type(exc).__name__}: {exc}")
+    st.stop()
+
+st.subheader("Scan a connected volume")
+st.info("Connect a disk first, then enter its mounted path. A disconnected disk is offline — it is never treated as empty.")
+with st.form("scan_form"):
+    left, right = st.columns(2)
+    with left:
+        root_text = st.text_input("Mounted volume or folder path", placeholder="/Volumes/My Photo Disk")
+    with right:
+        volume_id = st.text_input("Stable volume identifier", placeholder="e.g. photo-disk-01")
+    volume_name = st.text_input("Display name (optional)", placeholder="Nikon archive disk")
+    scan_submitted = st.form_submit_button("Start read-only scan", type="primary")
+
+if scan_submitted:
+    try:
+        if not volume_id.strip():
+            raise ValueError("Enter a stable volume identifier so rescans update the same catalog record.")
+        scan_root = validate_scan_root(root_text)
+        with st.spinner("Scanning selected volume…"):
+            job_id = run_inventory_scan(catalog, volume_id.strip(), scan_root, volume_name=volume_name.strip())
+        st.success(f"Scan completed. Job ID: {job_id}")
+    except (OSError, ValueError, SQLAlchemyError) as exc:
+        st.error(f"Scan did not complete: {type(exc).__name__}: {exc}")
+
+with catalog.session() as session:
+    volumes = session.scalars(select(VolumeRecord).order_by(VolumeRecord.volume_name, VolumeRecord.id)).all()
+    total_files = session.scalar(select(func.count(MediaFileRecord.id))) or 0
+    total_bytes = session.scalar(select(func.coalesce(func.sum(MediaFileRecord.size_bytes), 0))) or 0
+
+metric1, metric2, metric3 = st.columns(3)
+metric1.metric("Registered volumes", len(volumes))
+metric2.metric("Catalogued media files", f"{total_files:,}")
+metric3.metric("Catalogued size", f"{total_bytes / (1024 ** 3):,.1f} GB")
+
+if volumes:
+    st.subheader("Volumes")
+    options = {
+        f"{volume.volume_name or volume.id} — {volume.status} — {volume.mount_path_last_seen}": volume.id
+        for volume in volumes
+    }
+    selected_label = st.selectbox("Choose a volume to inspect", list(options))
+    selected_id = options[selected_label]
+    with catalog.session() as session:
+        jobs = session.scalars(
+            select(ScanJobRecord)
+            .where(ScanJobRecord.volume_id == selected_id)
+            .order_by(ScanJobRecord.updated_at.desc())
+        ).all()
+        records = session.scalars(
+            select(MediaFileRecord)
+            .where(MediaFileRecord.volume_id == selected_id)
+            .order_by(MediaFileRecord.relative_path)
+        ).all()
+
+    if jobs:
+        latest = jobs[0]
+        st.caption(f"Latest scan: {latest.status} · {latest.files_processed:,} files processed · {latest.updated_at}")
+
+    search = st.text_input("Filter by path or filename")
+    visible = [
+        {
+            "relative_path": record.relative_path,
+            "filename": record.filename,
+            "format": record.format_family,
+            "kind": record.media_kind,
+            "size_mb": round(record.size_bytes / (1024 ** 2), 2),
+        }
+        for record in records
+        if not search or search.casefold() in record.relative_path.casefold()
+    ]
+    st.write(f"Showing {len(visible):,} catalogued files")
+    st.dataframe(visible, use_container_width=True, hide_index=True)
+    st.download_button(
+        "Download full inventory (CSV)",
+        data=inventory_csv(catalog.export_rows(selected_id)),
+        file_name=f"inventory-{selected_id}.csv",
+        mime="text/csv",
+    )
+else:
+    st.write("No volumes have been scanned yet. Connect a disk and start an explicit scan above.")
+
+st.divider()
+st.caption("This version reads source directory entries and file metadata only. It does not rename, move, delete, or write to source media.")

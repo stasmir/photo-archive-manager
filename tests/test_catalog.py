@@ -32,3 +32,37 @@ def test_catalog_directory_is_not_scanned(tmp_path: Path) -> None:
     run_inventory_scan(catalog, "volume-1", root)
 
     assert [row["filename"] for row in catalog.export_rows("volume-1")] == ["actual.jpg"]
+
+
+
+def test_incomplete_scan_is_recorded_as_failed(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from sqlalchemy import select
+
+    from photo_archive.application.scan import service
+    from photo_archive.infrastructure.database.catalog import ScanJobRecord
+    from photo_archive.infrastructure.filesystem.scanner import ScanIncompleteError
+
+    root = tmp_path / "disk"
+    root.mkdir()
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+
+    class FailingScanner:
+        def scan(self, *args, **kwargs):
+            raise ScanIncompleteError("permission denied")
+            yield  # pragma: no cover - make this a generator
+
+    monkeypatch.setattr(service, "ReadOnlyFilesystemScanner", FailingScanner)
+
+    import pytest
+
+    with pytest.raises(ScanIncompleteError, match="permission denied"):
+        service.run_inventory_scan(catalog, "volume-1", root)
+
+    with catalog.session() as session:
+        job = session.scalar(select(ScanJobRecord))
+        assert job is not None
+        assert job.status == "failed"
+        assert job.completed_at is None
+        assert "ScanIncompleteError" in (job.error_summary or "")

@@ -1,5 +1,7 @@
 """Run with: streamlit run src/photo_archive/ui/app.py --server.address 127.0.0.1"""
 
+# ruff: noqa: I001
+
 from __future__ import annotations
 
 from pathlib import Path

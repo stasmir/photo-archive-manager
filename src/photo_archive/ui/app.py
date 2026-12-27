@@ -10,6 +10,7 @@ import streamlit as st
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from photo_archive.application.duplicates.service import find_exact_duplicates, hash_volume
 from photo_archive.application.metadata.service import (
     MediaMetadataRecord,
     extract_volume_metadata,
@@ -109,6 +110,33 @@ if volumes:
     ]
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    st.subheader("Exact duplicates")
+    if st.button("Calculate SHA-256 hashes for this volume"):
+        try:
+            with st.spinner("Hashing media files in read-only mode…"):
+                summary = hash_volume(catalog, selected_id)
+            st.success(
+                f"Hashing finished: {summary.processed:,} hashed, "
+                f"{summary.unchanged:,} already current, {summary.changed:,} changed, "
+                f"{summary.errors:,} errors."
+            )
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Hashing did not complete: {type(exc).__name__}: {exc}")
+
+    duplicate_groups = find_exact_duplicates(catalog, selected_id)
+    if duplicate_groups:
+        st.write(f"Found {len(duplicate_groups):,} exact-duplicate groups.")
+        for index, group in enumerate(duplicate_groups, start=1):
+            st.markdown(f"**Group {index}** · {group.size_bytes:,} bytes · SHA-256")
+            st.code(group.sha256)
+            st.dataframe(
+                [{"volume_id": volume, "relative_path": path} for volume, path in group.files],
+                use_container_width=True,
+                hide_index=True,
+            )
+    else:
+        st.caption("No exact-duplicate groups are currently recorded. Run SHA-256 hashing to check this volume.")
+
     if st.button("Extract capture metadata for this volume"):
         try:
             with st.spinner("Reading embedded photo metadata…"):

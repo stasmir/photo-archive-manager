@@ -10,6 +10,10 @@ import streamlit as st
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from photo_archive.application.metadata.service import (
+    MediaMetadataRecord,
+    extract_volume_metadata,
+)
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
@@ -105,6 +109,33 @@ if volumes:
     ]
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    if st.button("Extract capture metadata for this volume"):
+        try:
+            with st.spinner("Reading embedded photo metadata…"):
+                count = extract_volume_metadata(catalog, selected_id)
+            st.success(f"Metadata extraction completed for {count:,} image files.")
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Metadata extraction did not complete: {type(exc).__name__}: {exc}")
+
+    with catalog.session() as session:
+        metadata_rows = session.execute(
+            select(MediaFileRecord.relative_path, MediaMetadataRecord.status,
+                   MediaMetadataRecord.capture_datetime, MediaMetadataRecord.source_tag)
+            .join(MediaMetadataRecord, MediaMetadataRecord.media_file_id == MediaFileRecord.id)
+            .where(MediaFileRecord.volume_id == selected_id)
+            .order_by(MediaFileRecord.relative_path)
+        ).all()
+    if metadata_rows:
+        st.subheader("Capture metadata")
+        st.dataframe(
+            [
+                {"relative_path": row.relative_path, "status": row.status,
+                 "capture_datetime": row.capture_datetime or "",
+                 "source_tag": row.source_tag or ""}
+                for row in metadata_rows
+            ], use_container_width=True, hide_index=True,
+        )
+
     st.download_button(
         "Download full inventory (CSV)",
         data=inventory_csv(catalog.export_rows(selected_id)),

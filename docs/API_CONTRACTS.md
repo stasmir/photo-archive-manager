@@ -122,3 +122,19 @@ VolumeRepository, MediaRepository, ScanJobRepository, DuplicateRepository, Migra
 - Long-running operations expose progress and cancellation.
 - No module imports Streamlit except `ui`.
 - UI does not issue raw SQL or traverse media roots.
+
+## Implemented capture metadata adapter (Phase 2)
+
+```python
+@dataclass(frozen=True, slots=True)
+class CaptureMetadata:
+    status: str  # found, not_found, invalid_date, error
+    capture_datetime: str | None = None
+    source_tag: str | None = None
+    error: str | None = None
+
+def extract_capture_metadata(path: Path) -> CaptureMetadata: ...
+def extract_volume_metadata(catalog: InventoryCatalog, volume_id: str) -> int: ...
+```
+
+The adapter reads embedded EXIF/TIFF tags in this order: `EXIF DateTimeOriginal`, `EXIF DateTimeDigitized`, then `Image DateTime`. It does not use filesystem mtime as a capture-date fallback. Per-file failures are stored as metadata status/error records. The source file is opened read-only.

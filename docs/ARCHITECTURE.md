@@ -71,3 +71,7 @@ Bind Streamlit to 127.0.0.1. No remote mode in v1. Any remote mode requires a se
 
 ## 10. Observability
 Structured logs include job/operation IDs, volume ID, media record ID, stage, duration, and error category. Avoid logging sensitive EXIF values by default.
+
+### Phase 2 metadata implementation note
+
+The initial metadata adapter uses ExifRead to read EXIF/TIFF tags from JPEG and TIFF-based RAW containers (including NEF metadata where the tag layout is supported). It stores capture-date observations in a separate `media_metadata` table. It does not decode RAW pixels, generate previews, or use filesystem timestamps as a substitute for capture time. Corrupt/unsupported files receive an explicit status; one file's metadata issue does not stop processing the remaining catalogued images.

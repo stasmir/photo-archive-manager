@@ -54,3 +54,10 @@ Unique constraint: `(volume_id, relative_path)`.
 - Catalog path: `PHOTO_ARCHIVE/.photo-archive-manager/catalog.sqlite3`.
 - Exclude `.photo-archive-manager` from media scanning.
 - Use SQLite backup API or equivalent transaction-safe method; never naively copy a live DB file.
+
+## Phase 2 additive table
+
+### media_metadata
+`media_file_id` (PK/FK to media_files), `status`, `capture_datetime`, `source_tag`, `error`, `extracted_at`.
+
+This is an additive table created by SQLAlchemy metadata initialisation. Existing `media_files` rows and existing catalog data are not rewritten. Capture timestamps are stored as the parsed EXIF wall-clock value; the original source tag name is retained. Timezone offsets and camera/lens/dimension fields remain future work. For formal production migrations, this table must be represented in Alembic before schema evolution beyond this additive bootstrap.

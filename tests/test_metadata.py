@@ -30,6 +30,20 @@ def test_extracts_original_capture_date_from_jpeg(tmp_path: Path) -> None:
     assert result.source_tag == "EXIF DateTimeOriginal"
 
 
+def test_reads_tiff_metadata_from_nef_extension(tmp_path: Path) -> None:
+    photo = tmp_path / "NIKON_0001.NEF"
+    image = Image.new("RGB", (2, 2))
+    exif = Image.Exif()
+    exif[306] = "2019:06:07 08:09:10"
+    image.save(photo, format="TIFF", exif=exif)
+
+    result = extract_capture_metadata(photo)
+
+    assert result.status == "found"
+    assert result.capture_datetime == "2019-06-07T08:09:10"
+    assert result.source_tag == "Image DateTime"
+
+
 def test_missing_capture_date_is_not_replaced_with_file_mtime(tmp_path: Path) -> None:
     photo = tmp_path / "no-date.jpg"
     _write_jpeg(photo)

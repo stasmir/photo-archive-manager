@@ -13,7 +13,11 @@ A filename match without matching capture metadata is not enough. Ambiguous one-
 
 The preview adapter uses rawpy/LibRaw to extract the thumbnail embedded in a Nikon NEF. JPEG thumbnails are returned directly; bitmap thumbnails are encoded to JPEG in memory. No preview file is written to the source volume.
 
-The D300 path still requires validation against representative real camera files. Corrupt files, missing embedded thumbnails, and unsupported thumbnail formats may fail; the source NEF remains untouched.
+### Nikon D300 validation
+
+Manually validated on two original Nikon D300 NEF files (`ART_2955.NEF` and `ART_2956.NEF`) using rawpy/LibRaw on macOS. Both produced valid embedded JPEG previews at 4288 × 2848 pixels. The resulting preview payloads were 669,950 bytes and 1,053,059 bytes respectively. The source files were not modified. These personal camera files are not committed to the repository.
+
+Corrupt files, missing embedded thumbnails, and unsupported thumbnail formats may fail for an individual file. The preview adapter surfaces that error to its caller; callers processing collections must catch and record per-file failures so later files can continue.
 
 ## Safety and limitations
 

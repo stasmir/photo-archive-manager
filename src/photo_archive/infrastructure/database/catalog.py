@@ -9,6 +9,8 @@ from uuid import uuid4
 from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from photo_archive.infrastructure.filesystem.scanner import FileCandidate
+
 
 class Base(DeclarativeBase):
     pass
@@ -115,7 +117,7 @@ class InventoryCatalog:
             session.expunge(job)
             return job
 
-    def save_candidate(self, job_id: str, candidate: object) -> None:
+    def save_candidate(self, job_id: str, candidate: FileCandidate) -> None:
         now = datetime.now(UTC)
         with self._sessions.begin() as session:
             job = session.get(ScanJobRecord, job_id)

@@ -68,6 +68,22 @@ class MediaFileRecord(Base):
     last_scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MediaHashRecord(Base):
+    """SHA-256 observation tied to the inventory file version."""
+
+    __tablename__ = "media_hashes"
+
+    media_file_id: Mapped[int] = mapped_column(
+        ForeignKey("media_files.id"), primary_key=True
+    )
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    mtime_ns: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    hashed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class InventoryCatalog:
     """Owns catalog sessions and idempotent inventory upserts."""
 

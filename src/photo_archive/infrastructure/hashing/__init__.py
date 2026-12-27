@@ -1,0 +1,1 @@
+"""Streaming file hashing adapters."""

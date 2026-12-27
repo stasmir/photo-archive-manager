@@ -138,3 +138,23 @@ def extract_volume_metadata(catalog: InventoryCatalog, volume_id: str) -> int: .
 ```
 
 The adapter reads embedded EXIF/TIFF tags in this order: `EXIF DateTimeOriginal`, `EXIF DateTimeDigitized`, then `Image DateTime`. It does not use filesystem mtime as a capture-date fallback. Per-file failures are stored as metadata status/error records. The source file is opened read-only.
+
+## RAW/JPEG relationships and NEF preview (Phase 5)
+
+```python
+@dataclass(frozen=True, slots=True)
+class RawJpegPair:
+    raw_volume_id: str
+    raw_path: str
+    jpeg_volume_id: str
+    jpeg_path: str
+    capture_datetime: str
+
+def find_raw_jpeg_pairs(
+    catalog: InventoryCatalog, volume_id: str | None = None
+) -> list[RawJpegPair]: ...
+
+def extract_nef_preview(path: Path) -> bytes: ...
+```
+
+RAW/JPEG candidates require the same registered volume, directory, case-insensitive filename stem, and identical successfully extracted embedded capture timestamps. Filename-only matches and ambiguous one-to-many matches are excluded. The relationship does not imply byte duplication or select a keeper. NEF previews are returned as in-memory JPEG bytes from the embedded thumbnail; no source-adjacent preview cache is created.

@@ -83,8 +83,6 @@ class ReadOnlyFilesystemScanner:
                 )
                 for filename in sorted(filenames):
                     absolute_path = current / filename
-                    if absolute_path.is_symlink():
-                        continue
                     extension = absolute_path.suffix.lower()
                     if extension in IMAGE_EXTENSIONS:
                         media_kind = "image"
@@ -101,6 +99,8 @@ class ReadOnlyFilesystemScanner:
                             checkpoint_seen = True
                         continue
                     try:
+                        if absolute_path.is_symlink():
+                            continue
                         stat = absolute_path.stat(follow_symlinks=False)
                     except OSError as exc:
                         raise ScanIncompleteError(

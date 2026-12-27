@@ -35,8 +35,9 @@ def test_extract_nef_preview_returns_embedded_jpeg(monkeypatch, tmp_path: Path) 
 
 
 def test_extract_nef_preview_encodes_bitmap_thumbnail(monkeypatch, tmp_path: Path) -> None:
-    from PIL import Image
     from io import BytesIO
+
+    from PIL import Image
 
     source = tmp_path / "sample.nef"
     source.write_bytes(b"mocked")

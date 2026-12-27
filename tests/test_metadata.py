@@ -84,3 +84,39 @@ def test_metadata_is_persisted_for_catalogued_files(tmp_path: Path, monkeypatch)
         rows = session.query(MediaMetadataRecord).all()
     assert {row.status for row in rows} == {"found", "not_found"}
     assert "2020-01-02T03:04:05" in {row.capture_datetime for row in rows}
+
+
+def test_metadata_error_for_one_file_does_not_stop_remaining_files(
+    tmp_path: Path, monkeypatch
+) -> None:
+    root = tmp_path / "disk"
+    root.mkdir()
+    _write_jpeg(root / "broken.jpg")
+    _write_jpeg(root / "healthy.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "disk-1", root)
+
+    import photo_archive.application.metadata.service as metadata_service
+    from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
+
+    def fake_extract(path: Path) -> CaptureMetadata:
+        if path.name == "broken.jpg":
+            return CaptureMetadata(status="error", error="simulated unreadable file")
+        return CaptureMetadata(
+            status="found",
+            capture_datetime="2024-08-15T12:00:00",
+            source_tag="EXIF DateTimeOriginal",
+        )
+
+    monkeypatch.setattr(metadata_service, "extract_capture_metadata", fake_extract)
+    processed = extract_volume_metadata(catalog, "disk-1")
+
+    assert processed == 2
+    with catalog.session() as session:
+        rows = {
+            row.media_file.filename: row
+            for row in session.query(MediaMetadataRecord).all()
+        }
+    assert rows["broken.jpg"].status == "error"
+    assert rows["healthy.jpg"].status == "found"
+

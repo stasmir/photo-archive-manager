@@ -6,7 +6,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, create_engine, select
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    create_engine,
+    select,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from photo_archive.infrastructure.filesystem.scanner import FileCandidate
@@ -97,7 +105,7 @@ class InventoryCatalog:
                 .where(
                     ScanJobRecord.volume_id == volume_id,
                     ScanJobRecord.root_path == str(root_path),
-                    ScanJobRecord.status.in_([ "running", "paused", "failed" ]),
+                    ScanJobRecord.status.in_(["running", "paused", "failed"]),
                 )
                 .order_by(ScanJobRecord.updated_at.desc())
                 .limit(1)

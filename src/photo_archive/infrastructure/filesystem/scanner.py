@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 IMAGE_EXTENSIONS = frozenset({
     ".jpg", ".jpeg", ".nef", ".cr2", ".cr3", ".arw", ".raf", ".orf",

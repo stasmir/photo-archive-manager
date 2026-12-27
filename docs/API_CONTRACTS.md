@@ -1,0 +1,124 @@
+# API Contracts
+
+Initial internal Python contracts. Refine with tests before implementation. Breaking changes require coordinated updates.
+
+## Shared domain types
+```python
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Literal, Protocol
+
+MediaKind = Literal["image", "video", "other"]
+
+@dataclass(frozen=True)
+class VolumeRef:
+    volume_id: str
+    mount_path: Path
+    display_name: str
+
+@dataclass(frozen=True)
+class FileCandidate:
+    volume_id: str
+    relative_path: Path
+    absolute_path: Path
+    size_bytes: int
+    mtime_ns: int
+
+@dataclass(frozen=True)
+class HashResult:
+    algorithm: Literal["sha256"]
+    digest: str
+    bytes_read: int
+
+@dataclass(frozen=True)
+class CaptureMetadata:
+    capture_datetime: datetime | None
+    camera_make: str | None
+    camera_model: str | None
+    width: int | None
+    height: int | None
+    orientation: int | None
+    raw_fields: dict[str, object]
+```
+
+## Scanner
+```python
+class VolumeScanner(Protocol):
+    def scan(self, volume: VolumeRef, root: Path, *, resume: bool = True):
+        ...
+```
+Yields discovered `FileCandidate` records. Must never mutate source files. Checkpoint persistence is owned by application services/repositories.
+
+## Metadata adapter
+```python
+class MetadataExtractor(Protocol):
+    def supports(self, path: Path) -> bool: ...
+    def extract(self, path: Path) -> CaptureMetadata: ...
+```
+ExifTool is the default metadata adapter. Per-file failures are explicit.
+
+## Hash service
+```python
+class FileHasher(Protocol):
+    def sha256(self, path: Path, *, chunk_size: int = 8 * 1024 * 1024) -> HashResult: ...
+```
+Streaming only.
+
+## Preview adapter
+```python
+@dataclass(frozen=True)
+class PreviewResult:
+    cache_path: Path
+    width: int
+    height: int
+    source: Literal["embedded", "decoded", "external"]
+    decoder_name: str
+
+class PreviewProvider(Protocol):
+    def supports(self, path: Path) -> bool: ...
+    def create_preview(self, path: Path, cache_dir: Path) -> PreviewResult: ...
+```
+
+## Similarity
+```python
+@dataclass(frozen=True)
+class SimilarityResult:
+    left_id: int
+    right_id: int
+    algorithm: str
+    distance: int
+    threshold: int
+    is_candidate: bool
+
+class ImageSimilarity(Protocol):
+    def compare(self, left_preview: Path, right_preview: Path) -> SimilarityResult: ...
+```
+A candidate is not a confirmed duplicate.
+
+## Migration
+```python
+@dataclass(frozen=True)
+class MigrationPlanItem:
+    media_file_id: int
+    source_path: Path
+    destination_path: Path
+    expected_size: int
+
+class MigrationService(Protocol):
+    def create_plan(self, media_file_ids: list[int], destination_root: Path): ...
+    def execute_copy(self, plan_id: int): ...
+    def verify(self, plan_id: int): ...
+    def approve(self, plan_id: int, *, confirmation: str): ...
+```
+Approval accepts the verified copy only. It must not delete or alter source.
+
+## Repository ports
+VolumeRepository, MediaRepository, ScanJobRepository, DuplicateRepository, MigrationRepository, OperationLogRepository.
+
+## Contract rules
+- Public functions typed and documented.
+- Normalize I/O errors at adapter boundaries.
+- Long-running operations expose progress and cancellation.
+- No module imports Streamlit except `ui`.
+- UI does not issue raw SQL or traverse media roots.

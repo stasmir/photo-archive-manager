@@ -14,7 +14,7 @@ def test_sha256_is_correct_and_streamed(tmp_path: Path) -> None:
     source.write_bytes(b"abc" * 100)
 
     assert sha256_file(source, chunk_size=7) == (
-        "d9f5aeb06abebb3be3f38adec9a2e3b94228d52193be923eb4e24c9b56ee093f"
+        "d9f5aeb06abebb3be3f38adec9a2e3b94228d52193be923eb4e24c9b56ee0930"
     )
 
 

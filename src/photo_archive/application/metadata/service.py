@@ -55,15 +55,16 @@ def extract_volume_metadata(catalog: InventoryCatalog, volume_id: str) -> int:
     processed = 0
     for media_file_id, relative_path in paths:
         result = extract_capture_metadata(root / relative_path)
-        with catalog.session().begin() as session:
-            record = session.get(MediaMetadataRecord, media_file_id)
-            if record is None:
-                record = MediaMetadataRecord(media_file_id=media_file_id)
-                session.add(record)
-            record.status = result.status
-            record.capture_datetime = result.capture_datetime
-            record.source_tag = result.source_tag
-            record.error = result.error
-            record.extracted_at = datetime.now(UTC)
+        with catalog.session() as session:
+            with session.begin():
+                record = session.get(MediaMetadataRecord, media_file_id)
+                if record is None:
+                    record = MediaMetadataRecord(media_file_id=media_file_id)
+                    session.add(record)
+                record.status = result.status
+                record.capture_datetime = result.capture_datetime
+                record.source_tag = result.source_tag
+                record.error = result.error
+                record.extracted_at = datetime.now(UTC)
         processed += 1
     return processed

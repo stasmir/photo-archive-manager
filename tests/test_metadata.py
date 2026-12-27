@@ -114,8 +114,13 @@ def test_metadata_error_for_one_file_does_not_stop_remaining_files(
     assert processed == 2
     with catalog.session() as session:
         rows = {
-            row.media_file.filename: row
-            for row in session.query(MediaMetadataRecord).all()
+            media.filename: metadata
+            for metadata, media in session.query(
+                MediaMetadataRecord, MediaFileRecord
+            ).join(
+                MediaFileRecord,
+                MediaFileRecord.id == MediaMetadataRecord.media_file_id,
+            ).all()
         }
     assert rows["broken.jpg"].status == "error"
     assert rows["healthy.jpg"].status == "found"

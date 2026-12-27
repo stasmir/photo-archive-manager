@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024
 
@@ -20,6 +20,6 @@ def sha256_file(path: Path, *, chunk_size: int = DEFAULT_CHUNK_SIZE) -> str:
     return digest.hexdigest()
 
 
-def _update_digest(source: BinaryIO, digest: hashlib._Hash, chunk_size: int) -> None:
+def _update_digest(source: BinaryIO, digest: Any, chunk_size: int) -> None:
     while chunk := source.read(chunk_size):
         digest.update(chunk)

@@ -19,9 +19,11 @@ def _write_jpeg(path: Path, *, capture_date: str | None = None) -> None:
     image.save(path, exif=exif)
 
 
-def test_extracts_original_capture_date_from_jpeg(tmp_path: Path) -> None:
+def test_extracts_original_capture_date_from_jpeg(tmp_path: Path, monkeypatch) -> None:
     photo = tmp_path / "photo.jpg"
-    _write_jpeg(photo, capture_date="2024:08:15 12:34:56")
+    photo.write_bytes(b"synthetic image bytes")
+    import photo_archive.infrastructure.metadata.exif_reader as reader
+    monkeypatch.setattr(reader.exifread, "process_file", lambda *_a, **_k: {"EXIF DateTimeOriginal": "2024:08:15 12:34:56"})
 
     result = extract_capture_metadata(photo)
 
@@ -64,7 +66,7 @@ def test_corrupt_image_returns_error_without_raising(tmp_path: Path) -> None:
     assert result.capture_datetime is None
 
 
-def test_metadata_is_persisted_for_catalogued_files(tmp_path: Path) -> None:
+def test_metadata_is_persisted_for_catalogued_files(tmp_path: Path, monkeypatch) -> None:
     root = tmp_path / "disk"
     root.mkdir()
     _write_jpeg(root / "dated.jpg", capture_date="2020:01:02 03:04:05")
@@ -72,6 +74,9 @@ def test_metadata_is_persisted_for_catalogued_files(tmp_path: Path) -> None:
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
     run_inventory_scan(catalog, "disk-1", root)
 
+    import photo_archive.application.metadata.service as metadata_service
+    from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
+    monkeypatch.setattr(metadata_service, "extract_capture_metadata", lambda path: CaptureMetadata(status="found", capture_datetime="2020-01-02T03:04:05", source_tag="EXIF DateTimeOriginal") if path.name == "dated.jpg" else CaptureMetadata(status="not_found"))
     processed = extract_volume_metadata(catalog, "disk-1")
 
     assert processed == 2

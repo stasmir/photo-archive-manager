@@ -1,0 +1,36 @@
+{
+  "project": "Photo Archive Manager",
+  "package_version": "1.0",
+  "status": "Approved specification and repository scaffold; application implementation not included",
+  "accepted_decisions": {
+    "ui_language": "English",
+    "sqlite_location": "Primary archive disk adjacent to archive",
+    "duplicate_workflow": "Exact duplicates first, visual similarity second",
+    "migration": "Copy, verify, manual approval; never delete source",
+    "git": "Private GitHub repository",
+    "privacy": "Local-first, localhost only, no telemetry"
+  },
+  "camera_validation_target": "Nikon D300 NEF",
+  "target_platform": "macOS Apple Silicon",
+  "documents": [
+    ".github/ISSUE_TEMPLATE/bug_report.md",
+    ".gitignore",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "docs/API_CONTRACTS.md",
+    "docs/ARCHITECTURE.md",
+    "docs/DATABASE_SCHEMA.md",
+    "docs/DEVELOPMENT_PLAN.md",
+    "docs/IMPLEMENTATION_NOTES.md",
+    "docs/TECHNICAL_SPEC.md",
+    "docs/TEST_PLAN.md",
+    "docs/adr/ADR-001-ui-language.md",
+    "docs/adr/ADR-002-catalog-location.md",
+    "docs/adr/ADR-003-duplicate-workflow.md",
+    "docs/adr/ADR-004-migration-policy.md",
+    "docs/adr/ADR-005-source-control.md",
+    "docs/adr/ADR-006-local-first-security.md",
+    "pyproject.toml"
+  ]
+}

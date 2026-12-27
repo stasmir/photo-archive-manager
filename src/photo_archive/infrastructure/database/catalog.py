@@ -84,6 +84,22 @@ class MediaHashRecord(Base):
     hashed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MediaPerceptualHashRecord(Base):
+    """Perceptual hash observation for a raster image."""
+
+    __tablename__ = "media_perceptual_hashes"
+
+    media_file_id: Mapped[int] = mapped_column(
+        ForeignKey("media_files.id"), primary_key=True
+    )
+    phash: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    mtime_ns: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    hashed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class InventoryCatalog:
     """Owns catalog sessions and idempotent inventory upserts."""
 

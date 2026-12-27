@@ -6,6 +6,7 @@ from pathlib import Path
 
 import streamlit as st
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import (
@@ -28,7 +29,7 @@ with st.sidebar:
 
 try:
     catalog = InventoryCatalog(Path(catalog_path_text).expanduser())
-except Exception as exc:
+except (OSError, ValueError, SQLAlchemyError) as exc:
     st.error(f"Cannot open catalog: {type(exc).__name__}: {exc}")
     st.stop()
 
@@ -51,7 +52,7 @@ if scan_submitted:
         with st.spinner("Scanning selected volume…"):
             job_id = run_inventory_scan(catalog, volume_id.strip(), scan_root, volume_name=volume_name.strip())
         st.success(f"Scan completed. Job ID: {job_id}")
-    except Exception as exc:
+    except (OSError, ValueError, SQLAlchemyError) as exc:
         st.error(f"Scan did not complete: {type(exc).__name__}: {exc}")
 
 with catalog.session() as session:

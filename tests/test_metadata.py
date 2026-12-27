@@ -7,7 +7,7 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
 from photo_archive.infrastructure.metadata.exif_reader import extract_capture_metadata
 
 

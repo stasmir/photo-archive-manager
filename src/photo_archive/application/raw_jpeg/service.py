@@ -11,7 +11,6 @@ from photo_archive.application.metadata.service import MediaMetadataRecord
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
-    VolumeRecord,
 )
 
 RAW_EXTENSIONS = {".nef", ".cr2", ".cr3", ".arw", ".raf", ".orf", ".rw2", ".dng"}

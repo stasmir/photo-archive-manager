@@ -1,0 +1,1 @@
+"""Scan use cases."""

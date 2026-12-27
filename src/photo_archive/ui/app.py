@@ -20,6 +20,10 @@ from photo_archive.application.similarity.service import (
     find_similar_images,
     hash_volume_for_similarity,
 )
+from photo_archive.infrastructure.filesystem.volume_identity import (
+    VolumeIdentityError,
+    detect_macos_volume,
+)
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
@@ -46,13 +50,41 @@ except (OSError, ValueError, SQLAlchemyError) as exc:
 
 st.subheader("Scan a connected volume")
 st.info("Connect a disk first, then enter its mounted path. A disconnected disk is offline — it is never treated as empty.")
+root_text = st.text_input(
+    "Mounted volume or folder path",
+    placeholder="/Volumes/My Photo Disk",
+    key="scan_root_path",
+)
+if st.button("Detect macOS volume identity"):
+    try:
+        detected = detect_macos_volume(Path(root_text))
+        if detected.volume_uuid:
+            st.session_state["scan_volume_id"] = detected.volume_uuid
+        else:
+            st.warning(
+                "macOS did not report a volume UUID. Enter or retain a manually assigned "
+                "stable identifier; the device name is not stable."
+            )
+        st.session_state["scan_volume_name"] = detected.volume_name
+        st.success(
+            f"Detected {detected.volume_name} at {detected.mount_point}"
+            + (f" · UUID: {detected.volume_uuid}" if detected.volume_uuid else "")
+        )
+    except VolumeIdentityError as exc:
+        st.error(str(exc))
+
 with st.form("scan_form"):
-    left, right = st.columns(2)
-    with left:
-        root_text = st.text_input("Mounted volume or folder path", placeholder="/Volumes/My Photo Disk")
-    with right:
-        volume_id = st.text_input("Stable volume identifier", placeholder="e.g. photo-disk-01")
-    volume_name = st.text_input("Display name (optional)", placeholder="Nikon archive disk")
+    volume_id = st.text_input(
+        "Stable volume identifier",
+        placeholder="e.g. photo-disk-01",
+        key="scan_volume_id",
+        help="The detected macOS volume UUID is preferred. Otherwise use a manually assigned ID.",
+    )
+    volume_name = st.text_input(
+        "Display name (optional)",
+        placeholder="Nikon archive disk",
+        key="scan_volume_name",
+    )
     scan_submitted = st.form_submit_button("Start read-only scan", type="primary")
 
 if scan_submitted:

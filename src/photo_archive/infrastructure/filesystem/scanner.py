@@ -49,6 +49,10 @@ class ReadOnlyFilesystemScanner:
         if not root.is_dir():
             raise RootUnavailableError(f"Scan root is unavailable: {root}")
 
+        checkpoint_path = root / checkpoint if checkpoint else None
+        resume_marker_exists = checkpoint_path is not None and checkpoint_path.is_file()
+        checkpoint_reached = not resume_marker_exists
+
         for directory, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
             current = Path(directory)
             dirnames[:] = sorted(
@@ -76,7 +80,9 @@ class ReadOnlyFilesystemScanner:
                     continue
                 relative_path = absolute_path.relative_to(root)
                 relative_key = relative_path.as_posix()
-                if checkpoint is not None and relative_key <= checkpoint:
+                if not checkpoint_reached:
+                    if relative_key == checkpoint:
+                        checkpoint_reached = True
                     continue
                 yield FileCandidate(
                     volume_id=volume_id,

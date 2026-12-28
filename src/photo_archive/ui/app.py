@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 
 import streamlit as st
@@ -383,17 +385,15 @@ if volumes:
     st.write(f"Showing {len(filtered_pairs):,} of {len(pair_rows):,} confirmed pairs")
     if filtered_pairs:
         st.dataframe(filtered_pairs, use_container_width=True, hide_index=True)
+        pair_csv = io.StringIO(newline="")
+        pair_writer = csv.DictWriter(
+            pair_csv, fieldnames=["RAW file", "JPEG file", "Capture date"]
+        )
+        pair_writer.writeheader()
+        pair_writer.writerows(filtered_pairs)
         st.download_button(
             "Download RAW/JPEG pairs (CSV)",
-            data=inventory_csv([
-                {
-                    "volume_id": selected_id,
-                    "relative_path": row["RAW file"],
-                    "filename": row["JPEG file"],
-                    "extension": row["Capture date"],
-                }
-                for row in filtered_pairs
-            ]),
+            data=pair_csv.getvalue().encode("utf-8-sig"),
             file_name=f"raw-jpeg-pairs-{selected_id}.csv",
             mime="text/csv",
             key=f"download_raw_jpeg_pairs_{selected_id}",

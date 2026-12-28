@@ -14,7 +14,7 @@ from photo_archive.application.timestamp_correction.service import (
     disable_timestamp_correction,
     preview_timestamp_correction,
 )
-from photo_archive.infrastructure.database.catalog import InventoryCatalog, VolumeRecord
+from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord, VolumeRecord
 from photo_archive.ui.presentation import default_catalog_path
 
 st.set_page_config(page_title="Timestamp Corrections", page_icon="🕒", layout="wide")

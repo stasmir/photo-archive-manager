@@ -45,3 +45,40 @@ def test_non_raster_media_is_skipped(tmp_path: Path) -> None:
 
     assert summary.unsupported == 1
     assert summary.processed == 0
+
+
+
+def test_indexed_candidate_search_matches_brute_force() -> None:
+    import random
+
+    from photo_archive.application.similarity.service import _candidate_index_pairs
+
+    randomizer = random.Random(20261228)
+    hashes = [randomizer.getrandbits(64) for _ in range(350)]
+    hashes.extend([hashes[0], hashes[1] ^ 0b10101])
+    for threshold in (0, 1, 4, 6, 12, 32, 63, 64):
+        expected = {
+            (left, right)
+            for left in range(len(hashes))
+            for right in range(left + 1, len(hashes))
+            if (hashes[left] ^ hashes[right]).bit_count() <= threshold
+        }
+        actual = {
+            (left, right)
+            for left, right in _candidate_index_pairs(hashes, threshold)
+            if (hashes[left] ^ hashes[right]).bit_count() <= threshold
+        }
+        assert actual == expected
+
+
+def test_indexed_search_prunes_most_random_comparisons() -> None:
+    import random
+
+    from photo_archive.application.similarity.service import _candidate_index_pairs
+
+    randomizer = random.Random(42)
+    hashes = [randomizer.getrandbits(64) for _ in range(5000)]
+    candidate_count = sum(1 for _ in _candidate_index_pairs(hashes, 6))
+    all_pairs = len(hashes) * (len(hashes) - 1) // 2
+
+    assert candidate_count < all_pairs // 100

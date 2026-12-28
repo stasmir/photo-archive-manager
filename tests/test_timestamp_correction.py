@@ -90,7 +90,7 @@ def test_scoped_timestamp_correction_preview_apply_and_undo(tmp_path: Path, monk
     corrected = corrected_timestamp_for_file(catalog, records["ART_2632.JPG"])
     assert corrected is not None
     assert corrected.endswith("17:37:00")
-    assert corrected[:10] == "2025-12-14"  # ART_2632's synthetic original date is 2025-11-10.
+    assert corrected[:10] == "2025-12-18"  # ART_2632's synthetic original date is 2025-11-14.
 
     disable_timestamp_correction(catalog, rule_id)
     assert corrected_timestamp_for_file(catalog, records["ART_2632.JPG"]).endswith("10:00:00")

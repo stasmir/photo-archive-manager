@@ -28,7 +28,7 @@ def inventory_csv(rows: list[dict[str, object]]) -> bytes:
     """Serialize catalog rows as UTF-8 CSV with a stable column order."""
     columns = [
         "volume_id", "relative_path", "filename", "extension", "media_kind",
-        "format_family", "size_bytes", "mtime_ns",
+        "format_family", "size_bytes", "mtime_ns", "original_capture_datetime", "capture_datetime",
     ]
     output = io.StringIO(newline="")
     writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")

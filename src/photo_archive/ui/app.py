@@ -168,21 +168,59 @@ if volumes:
 
     effective_timestamps = corrected_timestamps_for_volume(catalog, selected_id)
     search = st.text_input("Filter by path or filename")
-    visible = [
-        {
-            "relative_path": record.relative_path,
-            "filename": record.filename,
-            "capture_datetime": effective_timestamps.get(record.id, (None, None))[1] or "",
-            "original_capture_datetime": effective_timestamps.get(record.id, (None, None))[0] or "",
-            "format": record.format_family,
-            "kind": record.media_kind,
-            "size_mb": round(record.size_bytes / (1024 ** 2), 2),
-        }
+    dated_values = [
+        (record, effective_timestamps.get(record.id, (None, None)))
         for record in records
-        if not search or search.casefold() in record.relative_path.casefold()
+        if effective_timestamps.get(record.id, (None, None))[1]
     ]
+    available_dates = [
+        __import__("datetime").date.fromisoformat(values[1][:10])
+        for _, values in dated_values
+    ]
+    date_range = None
+    if available_dates:
+        date_range = st.date_input(
+            "Capture date range (uses corrected timestamps)",
+            value=(min(available_dates), max(available_dates)),
+            key=f"capture_date_range_{selected_id}",
+        )
+    visible = []
+    for record in records:
+        original_timestamp, effective_timestamp = effective_timestamps.get(
+            record.id, (None, None)
+        )
+        if search and search.casefold() not in record.relative_path.casefold():
+            continue
+        if date_range and len(date_range) == 2 and effective_timestamp:
+            capture_date = __import__("datetime").date.fromisoformat(effective_timestamp[:10])
+            if not date_range[0] <= capture_date <= date_range[1]:
+                continue
+        elif date_range and len(date_range) == 2 and not effective_timestamp:
+            continue
+        visible.append(
+            {
+                "relative_path": record.relative_path,
+                "filename": record.filename,
+                "capture_datetime": effective_timestamp or "",
+                "original_capture_datetime": original_timestamp or "",
+                "format": record.format_family,
+                "kind": record.media_kind,
+                "size_mb": round(record.size_bytes / (1024 ** 2), 2),
+            }
+        )
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    if dated_values:
+        daily_counts = {}
+        for _, (_, effective_timestamp) in dated_values:
+            day = effective_timestamp[:10]
+            daily_counts[day] = daily_counts.get(day, 0) + 1
+        st.caption("Photos grouped by corrected capture date")
+        st.dataframe(
+            [{"capture_date": day, "files": count} for day, count in sorted(daily_counts.items())],
+            use_container_width=True,
+            hide_index=True,
+        )
     st.subheader("Safe migration")
     st.caption("Build a dry-run plan first. Execution requires separate approval. Source files are never deleted or modified.")
     migration_destination = st.text_input(
@@ -341,11 +379,23 @@ if volumes:
         ).all()
     if metadata_rows:
         st.subheader("Capture metadata")
+        original_by_path = {
+            record.relative_path: effective_timestamps.get(record.id, (None, None))[0]
+            for record in records
+        }
+        effective_by_path = {
+            record.relative_path: effective_timestamps.get(record.id, (None, None))[1]
+            for record in records
+        }
         st.dataframe(
             [
-                {"relative_path": row.relative_path, "status": row.status,
-                 "capture_datetime": row.capture_datetime or "",
-                 "source_tag": row.source_tag or ""}
+                {
+                    "relative_path": row.relative_path,
+                    "status": row.status,
+                    "capture_datetime": effective_by_path.get(row.relative_path) or "",
+                    "original_capture_datetime": original_by_path.get(row.relative_path) or "",
+                    "source_tag": row.source_tag or "",
+                }
                 for row in metadata_rows
             ], use_container_width=True, hide_index=True,
         )

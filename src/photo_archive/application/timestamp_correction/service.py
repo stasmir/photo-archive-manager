@@ -227,3 +227,51 @@ def corrected_timestamp_for_file(catalog: InventoryCatalog, media_file_id: int) 
     if not matching:
         return original.isoformat(timespec="seconds")
     return (original + timedelta(seconds=matching[0].offset_seconds)).isoformat(timespec="seconds")
+
+
+def corrected_timestamps_for_volume(
+    catalog: InventoryCatalog, volume_id: str
+) -> dict[int, tuple[str | None, str | None]]:
+    """Return original and effective capture timestamps for every file in a volume."""
+    with catalog.session() as session:
+        rows = session.execute(
+            select(
+                MediaFileRecord.id,
+                MediaFileRecord.relative_path,
+                MediaMetadataRecord.capture_datetime,
+            )
+            .outerjoin(
+                MediaMetadataRecord,
+                MediaMetadataRecord.media_file_id == MediaFileRecord.id,
+            )
+            .where(MediaFileRecord.volume_id == volume_id)
+        ).all()
+        rules = session.scalars(
+            select(TimestampCorrectionRuleRecord).where(
+                TimestampCorrectionRuleRecord.volume_id == volume_id,
+                TimestampCorrectionRuleRecord.status == "active",
+            )
+        ).all()
+
+    result: dict[int, tuple[str | None, str | None]] = {}
+    for row in rows:
+        original_value = row.capture_datetime
+        if original_value is None:
+            result[row.id] = (None, None)
+            continue
+        original = datetime.fromisoformat(original_value)
+        matching = [
+            rule for rule in rules if _rule_matches_path(rule, row.relative_path)
+        ]
+        if len(matching) > 1:
+            raise ValueError(
+                f"Multiple active timestamp correction rules match {row.relative_path}"
+            )
+        effective = original
+        if matching:
+            effective += timedelta(seconds=matching[0].offset_seconds)
+        result[row.id] = (
+            original.isoformat(timespec="seconds"),
+            effective.isoformat(timespec="seconds"),
+        )
+    return result

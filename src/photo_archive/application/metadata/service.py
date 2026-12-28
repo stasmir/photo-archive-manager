@@ -1,4 +1,4 @@
-"""Application service for read-only capture metadata extraction."""
+"""Application service for read-only capture and camera metadata extraction."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from photo_archive.infrastructure.metadata.exif_reader import extract_capture_me
 
 
 class MediaMetadataRecord(Base):
-    """Additive metadata table; existing inventory rows remain untouched."""
+    """Additive capture metadata table; existing inventory rows remain untouched."""
 
     __tablename__ = "media_metadata"
 
@@ -29,6 +29,20 @@ class MediaMetadataRecord(Base):
     capture_datetime: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class MediaCameraMetadataRecord(Base):
+    """Private camera metadata stored separately from ordinary catalogue exports."""
+
+    __tablename__ = "media_camera_metadata"
+
+    media_file_id: Mapped[int] = mapped_column(
+        ForeignKey("media_files.id"), primary_key=True
+    )
+    camera_make: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    camera_model: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    camera_serial_number: Mapped[str | None] = mapped_column(String(256), nullable=True)
     extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
@@ -55,6 +69,7 @@ def extract_volume_metadata(catalog: InventoryCatalog, volume_id: str) -> int:
     processed = 0
     for media_file_id, relative_path in paths:
         result = extract_capture_metadata(root / relative_path)
+        extracted_at = datetime.now(UTC)
         with catalog.session() as session, session.begin():
             record = session.get(MediaMetadataRecord, media_file_id)
             if record is None:
@@ -64,6 +79,15 @@ def extract_volume_metadata(catalog: InventoryCatalog, volume_id: str) -> int:
             record.capture_datetime = result.capture_datetime
             record.source_tag = result.source_tag
             record.error = result.error
-            record.extracted_at = datetime.now(UTC)
+            record.extracted_at = extracted_at
+
+            camera_record = session.get(MediaCameraMetadataRecord, media_file_id)
+            if camera_record is None:
+                camera_record = MediaCameraMetadataRecord(media_file_id=media_file_id)
+                session.add(camera_record)
+            camera_record.camera_make = result.camera_make
+            camera_record.camera_model = result.camera_model
+            camera_record.camera_serial_number = result.camera_serial_number
+            camera_record.extracted_at = extracted_at
         processed += 1
     return processed

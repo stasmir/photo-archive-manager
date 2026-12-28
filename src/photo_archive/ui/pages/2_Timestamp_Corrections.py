@@ -13,7 +13,6 @@ from photo_archive.application.timestamp_correction.service import (
     apply_timestamp_correction,
     disable_timestamp_correction,
     preview_timestamp_correction,
-    update_timestamp_correction_offset,
 )
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
@@ -76,16 +75,29 @@ with st.form("timestamp_correction_form"):
     col1, col2 = st.columns(2)
     start_number = col1.number_input("First file number", min_value=0, value=2632, step=1)
     end_number = col2.number_input("Last file number", min_value=0, value=2779, step=1)
-    col3, col4, col5 = st.columns(3)
-    offset_hours = col3.number_input("Offset hours", min_value=-23, max_value=23, value=7, step=1)
-    offset_minutes = col4.number_input("Additional minutes", min_value=-59, max_value=59, value=37, step=1)
-    offset_remainder_seconds = col5.number_input("Additional seconds", min_value=-59, max_value=59, value=0, step=1)
+    col3, col4, col5, col6 = st.columns(4)
+    offset_days = col3.number_input("Offset days", min_value=-3650, max_value=3650, value=34, step=1)
+    offset_hours = col4.number_input("Offset hours", min_value=-23, max_value=23, value=7, step=1)
+    offset_minutes = col5.number_input("Offset minutes", min_value=-59, max_value=59, value=37, step=1)
+    offset_remainder_seconds = col6.number_input("Offset seconds", min_value=-59, max_value=59, value=0, step=1)
     rule_name = st.text_input("Rule name", value="Nikon D300 folder 002 timestamp correction")
     preview_clicked = st.form_submit_button("Preview affected photos")
 
 if preview_clicked:
-    offset_seconds = int(offset_hours * 3600 + offset_minutes * 60 + offset_remainder_seconds)
+    offset_seconds = int(offset_days * 86400 + offset_hours * 3600 + offset_minutes * 60 + offset_remainder_seconds)
     try:
+        with catalog.session() as session:
+            existing_rule = session.scalar(
+                select(TimestampCorrectionRuleRecord).where(
+                    TimestampCorrectionRuleRecord.volume_id == volume_id,
+                    TimestampCorrectionRuleRecord.folder_prefix == folder_prefix.strip().strip("/"),
+                    TimestampCorrectionRuleRecord.filename_prefix == filename_prefix.strip(),
+                    TimestampCorrectionRuleRecord.start_number == int(start_number),
+                    TimestampCorrectionRuleRecord.end_number == int(end_number),
+                    TimestampCorrectionRuleRecord.camera_serial_number == camera.camera_serial_number,
+                    TimestampCorrectionRuleRecord.status == "active",
+                )
+            )
         preview = preview_timestamp_correction(
             catalog,
             volume_id=volume_id,
@@ -95,6 +107,7 @@ if preview_clicked:
             end_number=int(end_number),
             offset_seconds=offset_seconds,
             camera_serial_number=camera.camera_serial_number,
+            exclude_rule_id=existing_rule.id if existing_rule else None,
         )
         st.session_state["timestamp_preview"] = {
             "volume_id": volume_id,
@@ -103,6 +116,7 @@ if preview_clicked:
             "start_number": int(start_number),
             "end_number": int(end_number),
             "offset_seconds": offset_seconds,
+            "existing_rule_id": existing_rule.id if existing_rule else None,
             "camera_make": camera.camera_make or "",
             "camera_model": camera.camera_model or "",
             "camera_serial_number": camera.camera_serial_number,
@@ -139,8 +153,15 @@ if pending and pending["volume_id"] == volume_id:
         approved = st.checkbox("I reviewed the preview and approve this catalogue-only correction.", key="approve_timestamp_rule")
         if st.button("Apply virtual correction", type="primary", disabled=not approved or bool(preview.conflicts)):
             try:
-                rule_id = apply_timestamp_correction(
-                    catalog,
+                if pending.get("existing_rule_id") is not None:
+                    from photo_archive.application.timestamp_correction.service import update_timestamp_correction_offset
+                    update_timestamp_correction_offset(
+                        catalog, pending["existing_rule_id"], pending["offset_seconds"]
+                    )
+                    rule_id = pending["existing_rule_id"]
+                else:
+                    rule_id = apply_timestamp_correction(
+                        catalog,
                     name=pending["name"],
                     volume_id=pending["volume_id"],
                     folder_prefix=pending["folder_prefix"],
@@ -151,8 +172,8 @@ if pending and pending["volume_id"] == volume_id:
                     camera_make=pending["camera_make"],
                     camera_model=pending["camera_model"],
                     camera_serial_number=pending["camera_serial_number"],
-                )
-                st.success(f"Correction rule #{rule_id} activated.")
+                    )
+                st.success(f"Correction rule #{rule_id} activated or updated.")
                 st.session_state.pop("timestamp_preview", None)
                 st.rerun()
             except (ValueError, OSError) as exc:
@@ -184,79 +205,6 @@ if rules:
         hide_index=True,
     )
     active_ids = [rule.id for rule in rules if rule.status == "active"]
-    if active_ids:
-        st.subheader("Adjust an existing correction")
-        st.caption("Use this to correct the calendar date while preserving the existing time-of-day adjustment. The selected rule is updated in place; no overlapping rule is created.")
-        selected_rule_id = st.selectbox(
-            "Active rule to adjust", active_ids,
-            format_func=lambda value: f"Rule #{value} · " + next(r.name for r in rules if r.id == value),
-            key="adjust_timestamp_rule_id",
-        )
-        selected_rule = next(rule for rule in rules if rule.id == selected_rule_id)
-        with st.form("date_adjustment_form"):
-            date_shift_days = st.number_input(
-                "Additional calendar-date shift (days)", min_value=-3650, max_value=3650,
-                value=34, step=1,
-                help="This is added to the existing rule. Its current time correction is preserved.",
-            )
-            date_preview_clicked = st.form_submit_button("Preview date adjustment")
-        if date_preview_clicked:
-            new_offset_seconds = selected_rule.offset_seconds + int(date_shift_days) * 86400
-            try:
-                adjustment_preview = preview_timestamp_correction(
-                    catalog,
-                    volume_id=selected_rule.volume_id,
-                    folder_prefix=selected_rule.folder_prefix,
-                    filename_prefix=selected_rule.filename_prefix,
-                    start_number=selected_rule.start_number,
-                    end_number=selected_rule.end_number,
-                    offset_seconds=new_offset_seconds,
-                    camera_serial_number=selected_rule.camera_serial_number,
-                    exclude_rule_id=selected_rule.id,
-                )
-                st.session_state["date_adjustment_preview"] = {
-                    "rule_id": selected_rule.id,
-                    "offset_seconds": new_offset_seconds,
-                    "preview": adjustment_preview,
-                }
-            except (ValueError, OSError) as exc:
-                st.error(str(exc))
-        pending_adjustment = st.session_state.get("date_adjustment_preview")
-        if pending_adjustment and pending_adjustment["rule_id"] == selected_rule.id:
-            adjustment_preview = pending_adjustment["preview"]
-            st.metric("Photos affected", len(adjustment_preview.candidates))
-            if adjustment_preview.conflicts:
-                st.error("The adjustment overlaps another active rule; it cannot be applied.")
-            if adjustment_preview.candidates:
-                st.dataframe(
-                    [
-                        {"File": item.relative_path,
-                         "Original timestamp": item.original_timestamp,
-                         "New corrected timestamp": item.corrected_timestamp}
-                        for item in adjustment_preview.candidates[:20]
-                    ], use_container_width=True, hide_index=True,
-                )
-                if len(adjustment_preview.candidates) > 20:
-                    st.caption(f"Showing 20 of {len(adjustment_preview.candidates)} matching files.")
-                confirm_adjustment = st.checkbox(
-                    "I reviewed the dates and approve updating this existing rule.",
-                    key=f"confirm_date_adjustment_{selected_rule.id}",
-                )
-                if st.button(
-                    "Apply date adjustment to existing rule",
-                    type="primary",
-                    disabled=not confirm_adjustment or bool(adjustment_preview.conflicts),
-                    key=f"apply_date_adjustment_{selected_rule.id}",
-                ):
-                    try:
-                        update_timestamp_correction_offset(
-                            catalog, selected_rule.id, pending_adjustment["offset_seconds"]
-                        )
-                        st.session_state.pop("date_adjustment_preview", None)
-                        st.success(f"Rule #{selected_rule.id} updated. Original EXIF timestamps remain unchanged.")
-                        st.rerun()
-                    except (ValueError, OSError) as exc:
-                        st.error(str(exc))
     if active_ids:
         rule_to_disable = st.selectbox("Rule to undo", active_ids, format_func=lambda value: f"Rule #{value}")
         if st.button("Disable correction (undo)"):

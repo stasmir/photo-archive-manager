@@ -45,3 +45,35 @@ def test_non_raster_media_is_skipped(tmp_path: Path) -> None:
 
     assert summary.unsupported == 1
     assert summary.processed == 0
+
+def test_bk_tree_matches_brute_force_hamming_pairs() -> None:
+    from photo_archive.application.similarity.service import _BKTree
+
+    values = [0x0000, 0x0001, 0x0003, 0x00FF, 0x0F0F, 0xFFFF, 0x0000]
+    tree = _BKTree()
+    indexed_pairs: set[tuple[int, int]] = set()
+    for index, value in enumerate(values):
+        for neighbour_index in tree.query(value, 4):
+            if (value ^ values[neighbour_index]).bit_count() <= 4:
+                indexed_pairs.add((neighbour_index, index))
+        tree.add(value, index)
+
+    brute_force_pairs = {
+        (left, right)
+        for left in range(len(values))
+        for right in range(left + 1, len(values))
+        if (values[left] ^ values[right]).bit_count() <= 4
+    }
+    assert indexed_pairs == brute_force_pairs
+
+
+def test_bk_tree_radius_zero_returns_all_identical_hashes() -> None:
+    from photo_archive.application.similarity.service import _BKTree
+
+    tree = _BKTree()
+    tree.add(123, 0)
+    tree.add(123, 1)
+    tree.add(456, 2)
+
+    assert set(tree.query(123, 0)) == {0, 1}
+

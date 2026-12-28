@@ -17,4 +17,4 @@
 
 ## Performance
 
-The first implementation compares the pHash values pairwise. This is straightforward and suitable for small validation collections, but is quadratic in the number of hashed images. Before running it across a multi-million-image archive, replace the pairwise pass with a BK-tree or another indexed Hamming-neighbour search and benchmark it on representative data.
+The similarity search now uses a BK-tree keyed by exact Hamming distance. Each image queries the index for hashes within the configured radius, then is inserted; identical hashes are stored together at one tree node. The final distance is still calculated exactly, so results remain exhaustive within the requested radius. BK-tree performance depends on hash distribution and can degrade in the worst case, so benchmark representative collections before scaling to very large archives.

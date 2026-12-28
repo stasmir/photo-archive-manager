@@ -135,6 +135,48 @@ def _save(
         record.hashed_at = datetime.now(UTC)
 
 
+def _candidate_index_pairs(hashes: list[int], max_distance: int):
+    """Yield candidate index pairs using multi-index hashing.
+
+    Split each 64-bit hash into max_distance + 1 disjoint chunks. By the
+    pigeonhole principle, any pair within the Hamming threshold must share
+    at least one complete chunk. This avoids comparing unrelated hashes
+    while preserving exact results (the final Hamming check remains below).
+    """
+    count = len(hashes)
+    if max_distance == 64:
+        for left_index in range(count):
+            for right_index in range(left_index + 1, count):
+                yield left_index, right_index
+        return
+
+    chunk_count = max_distance + 1
+    base_width, wider_chunks = divmod(64, chunk_count)
+    buckets: dict[tuple[int, int], list[int]] = {}
+    chunk_specs: list[tuple[int, int]] = []
+    offset = 0
+    for chunk_index in range(chunk_count):
+        width = base_width + (1 if chunk_index < wider_chunks else 0)
+        mask = (1 << width) - 1
+        chunk_specs.append((offset, mask))
+        offset += width
+
+    for item_index, value in enumerate(hashes):
+        for chunk_index, (shift, mask) in enumerate(chunk_specs):
+            key = (chunk_index, (value >> shift) & mask)
+            buckets.setdefault(key, []).append(item_index)
+
+    for left_index, value in enumerate(hashes):
+        candidates: set[int] = set()
+        for chunk_index, (shift, mask) in enumerate(chunk_specs):
+            key = (chunk_index, (value >> shift) & mask)
+            candidates.update(
+                candidate for candidate in buckets[key] if candidate > left_index
+            )
+        for right_index in sorted(candidates):
+            yield left_index, right_index
+
+
 def find_similar_images(
     catalog: InventoryCatalog,
     volume_id: str | None = None,
@@ -161,15 +203,15 @@ def find_similar_images(
             items.append((int(hash_record.phash, 16), media_record.volume_id,
                           media_record.relative_path, hash_record.size_bytes))
 
-    # pHash comparison is deliberately explicit and bounded to hashed images only.
-    # The pairwise pass is acceptable for a first review-oriented release; a BK-tree
-    # can replace it once real archive sizes establish a performance requirement.
+    # Multi-index hashing narrows comparisons without losing any pair within
+    # the threshold. Exact Hamming distance is still checked for every candidate.
     results: list[SimilarImagePair] = []
-    for index, left in enumerate(items):
-        for right in items[index + 1:]:
-            distance = (left[0] ^ right[0]).bit_count()
-            if distance <= max_distance:
-                results.append(SimilarImagePair(
-                    distance, (left[1], left[2]), (right[1], right[2])
-                ))
+    hashes = [item[0] for item in items]
+    for left_index, right_index in _candidate_index_pairs(hashes, max_distance):
+        left, right = items[left_index], items[right_index]
+        distance = (left[0] ^ right[0]).bit_count()
+        if distance <= max_distance:
+            results.append(SimilarImagePair(
+                distance, (left[1], left[2]), (right[1], right[2])
+            ))
     return sorted(results, key=lambda pair: (pair.distance, pair.left, pair.right))

@@ -75,14 +75,15 @@ with st.form("timestamp_correction_form"):
     col1, col2 = st.columns(2)
     start_number = col1.number_input("First file number", min_value=0, value=2632, step=1)
     end_number = col2.number_input("Last file number", min_value=0, value=2779, step=1)
-    col3, col4 = st.columns(2)
+    col3, col4, col5 = st.columns(3)
     offset_hours = col3.number_input("Offset hours", min_value=-23, max_value=23, value=7, step=1)
     offset_minutes = col4.number_input("Additional minutes", min_value=-59, max_value=59, value=37, step=1)
+    offset_remainder_seconds = col5.number_input("Additional seconds", min_value=-59, max_value=59, value=0, step=1)
     rule_name = st.text_input("Rule name", value="Nikon D300 folder 002 timestamp correction")
     preview_clicked = st.form_submit_button("Preview affected photos")
 
 if preview_clicked:
-    offset_seconds = int(offset_hours * 3600 + offset_minutes * 60)
+    offset_seconds = int(offset_hours * 3600 + offset_minutes * 60 + offset_remainder_seconds)
     try:
         preview = preview_timestamp_correction(
             catalog,

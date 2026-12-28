@@ -28,24 +28,25 @@ def _catalog_with_file(tmp_path: Path, content: bytes = b"photo bytes") -> tuple
     stat = media.stat()
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
     now = datetime.now(UTC)
-    with catalog.session().begin() as session:
-        session.add(VolumeRecord(
-            id="disk-1", volume_name="Source", mount_path_last_seen=str(source),
-            status="online", first_seen_at=now, last_seen_at=now,
-        ))
-        record = MediaFileRecord(
-            volume_id="disk-1", relative_path="2024/photo.jpg", filename="photo.jpg",
-            extension=".jpg", media_kind="image", format_family="image",
-            size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
-            first_seen_at=now, last_scanned_at=now,
-        )
-        session.add(record)
-        session.flush()
-        session.add(MediaHashRecord(
-            media_file_id=record.id, sha256=hashlib.sha256(content).hexdigest(),
-            size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
-            status="hashed", error=None, hashed_at=now,
-        ))
+    with catalog.session() as session:
+        with session.begin():
+            session.add(VolumeRecord(
+                id="disk-1", volume_name="Source", mount_path_last_seen=str(source),
+                status="online", first_seen_at=now, last_seen_at=now,
+            ))
+            record = MediaFileRecord(
+                volume_id="disk-1", relative_path="2024/photo.jpg", filename="photo.jpg",
+                extension=".jpg", media_kind="image", format_family="image",
+                size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
+                first_seen_at=now, last_scanned_at=now,
+            )
+            session.add(record)
+            session.flush()
+            session.add(MediaHashRecord(
+                media_file_id=record.id, sha256=hashlib.sha256(content).hexdigest(),
+                size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
+                status="hashed", error=None, hashed_at=now,
+            ))
     return catalog, source
 
 
@@ -96,10 +97,11 @@ def test_source_inside_destination_is_rejected(tmp_path: Path) -> None:
 
 def test_missing_hash_baseline_blocks_plan(tmp_path: Path) -> None:
     catalog, _ = _catalog_with_file(tmp_path)
-    with catalog.session().begin() as session:
-        row = session.scalar(select(MediaHashRecord))
-        assert row is not None
-        session.delete(row)
+    with catalog.session() as session:
+        with session.begin():
+            row = session.scalar(select(MediaHashRecord))
+            assert row is not None
+            session.delete(row)
     plan = plan_migration(catalog, "disk-1", tmp_path / "destination")
     assert not plan.ready
     assert plan.items[0].status == "missing_baseline"

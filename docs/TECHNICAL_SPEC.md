@@ -244,3 +244,16 @@ Do not promise fixed scan throughput before benchmarking on actual disks.
 - D300 NEF fixtures pass.
 - No source mutation in end-to-end tests.
 - Recovery documentation complete.
+
+## 18. Post-v1.0 feature: timestamp correction and camera synchronisation
+
+Timestamp correction is a planned post-v1.0 capability, specified in docs/TIMESTAMP_CORRECTION_SPEC.md. It does not change the v1.0 release scope or the existing rule that source media is never modified.
+
+Confirmed decisions:
+- Camera identity uses both serial number and make/model: serial is preferred; make/model is a user-confirmed fallback.
+- Both virtual catalogue corrections and export to new copies are supported; in-place source editing is prohibited.
+- Both manual offsets and offsets calculated from user-confirmed same-moment photo pairs are supported.
+
+The feature preserves original capture timestamps, calculates corrected timestamps as derived values, supports individual and camera-scoped corrections, previews bulk effects, detects overlapping rules, retains audit history, and supports reversible rule changes. Timezone interpretation is separate from fixed camera-clock offsets and must never be guessed silently.
+
+Implementation is split into Phases 8–11 in DEVELOPMENT_PLAN.md: identity/foundation, virtual corrections, anchor-based synchronisation, then export to new copies. Phase 12 lists subsequent archive-intelligence candidates. Detailed behaviour and acceptance criteria are in docs/TIMESTAMP_CORRECTION_SPEC.md.

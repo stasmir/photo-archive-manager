@@ -5,6 +5,7 @@ import pytest
 from photo_archive.infrastructure.filesystem.scanner import (
     ReadOnlyFilesystemScanner,
     RootUnavailableError,
+    ScanIncompleteError,
 )
 
 
@@ -56,3 +57,45 @@ def test_scanner_does_not_modify_source_files(tmp_path: Path) -> None:
 def test_missing_root_is_not_treated_as_empty(tmp_path: Path) -> None:
     with pytest.raises(RootUnavailableError):
         list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path / "not-mounted"))
+
+
+
+def test_missing_resume_checkpoint_fails_instead_of_completing_empty_scan(tmp_path: Path) -> None:
+    (tmp_path / "a.jpg").write_bytes(b"a")
+
+    with pytest.raises(ScanIncompleteError, match="checkpoint was not found"):
+        list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path, checkpoint="removed.jpg"))
+
+
+def test_directory_traversal_error_fails_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    def failing_walk(*args: object, onerror=None, **kwargs: object):
+        assert onerror is not None
+        onerror(PermissionError("permission denied", str(tmp_path / "private")))
+        yield
+
+    monkeypatch.setattr(os, "walk", failing_walk)
+
+    with pytest.raises(ScanIncompleteError, match="Cannot traverse directory"):
+        list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path))
+
+
+def test_supported_media_stat_error_fails_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    photo = tmp_path / "photo.jpg"
+    photo.write_bytes(b"photo")
+    original_stat = Path.stat
+
+    def failing_stat(self: Path, *args: object, **kwargs: object):
+        if self == photo:
+            raise PermissionError("permission denied")
+        return original_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", failing_stat)
+
+    with pytest.raises(ScanIncompleteError, match="Cannot inspect media file"):
+        list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path))

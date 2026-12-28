@@ -15,6 +15,8 @@ from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
     MediaHashRecord,
+    MigrationFileRecord,
+    MigrationJobRecord,
     VolumeRecord,
 )
 
@@ -65,7 +67,7 @@ def test_approved_copy_preserves_relative_path_and_verifies_hash(tmp_path: Path)
     catalog, source = _catalog_with_file(tmp_path)
     destination = tmp_path / "destination"
     plan = plan_migration(catalog, "disk-1", destination)
-    result = execute_migration(plan, approved=True)
+    result = execute_migration(plan, approved=True, catalog=catalog)
     copied = destination / "2024/photo.jpg"
     assert result.error is None
     assert result.failed_path is None
@@ -103,3 +105,29 @@ def test_missing_hash_baseline_blocks_plan(tmp_path: Path) -> None:
     plan = plan_migration(catalog, "disk-1", tmp_path / "destination")
     assert not plan.ready
     assert plan.items[0].status == "missing_baseline"
+
+
+
+def test_replanning_skips_a_previously_verified_destination_and_records_history(tmp_path: Path) -> None:
+    catalog, _ = _catalog_with_file(tmp_path)
+    destination = tmp_path / "destination"
+    first_plan = plan_migration(catalog, "disk-1", destination)
+    first_result = execute_migration(first_plan, approved=True, catalog=catalog)
+    assert first_result.error is None
+
+    resumed_plan = plan_migration(catalog, "disk-1", destination)
+    assert resumed_plan.ready
+    assert resumed_plan.items[0].status == "already_verified"
+    resumed_result = execute_migration(resumed_plan, approved=True, catalog=catalog)
+    assert resumed_result.error is None
+    assert resumed_result.copied == ()
+
+    with catalog.session() as session:
+        first_job = session.get(MigrationJobRecord, first_plan.job_id)
+        second_job = session.get(MigrationJobRecord, resumed_plan.job_id)
+        first_file = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == first_plan.job_id))
+        second_file = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == resumed_plan.job_id))
+        assert first_job is not None and first_job.status == "completed"
+        assert second_job is not None and second_job.status == "completed"
+        assert first_file is not None and first_file.status == "verified"
+        assert second_file is not None and second_file.status == "verified"

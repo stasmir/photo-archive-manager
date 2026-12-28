@@ -203,7 +203,6 @@ if volumes:
                 "relative_path": record.relative_path,
                 "filename": record.filename,
                 "capture_datetime": effective_timestamp or "",
-                "original_capture_datetime": original_timestamp or "",
                 "format": record.format_family,
                 "kind": record.media_kind,
                 "size_mb": round(record.size_bytes / (1024 ** 2), 2),

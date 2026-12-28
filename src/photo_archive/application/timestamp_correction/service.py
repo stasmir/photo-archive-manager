@@ -117,7 +117,7 @@ def preview_timestamp_correction(
         if exclude_rule_id is not None:
             active_rules = [rule for rule in active_rules if rule.id != exclude_rule_id]
 
-    candidates: list[TimestampCorrectionCandidate] =
+    candidates: list[TimestampCorrectionCandidate] = []
     conflicts: list[str] = []
     for row in rows:
         if not _matches_filename(row.filename, filename_prefix, start_number, end_number):

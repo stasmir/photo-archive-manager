@@ -96,8 +96,7 @@ def test_source_inside_destination_is_rejected(tmp_path: Path) -> None:
 
 def test_missing_hash_baseline_blocks_plan(tmp_path: Path) -> None:
     catalog, _ = _catalog_with_file(tmp_path)
-    with catalog.session() as session:
-        with session.begin():
+    with catalog.session() as session, session.begin():
             row = session.scalar(select(MediaHashRecord))
             assert row is not None
             session.delete(row)

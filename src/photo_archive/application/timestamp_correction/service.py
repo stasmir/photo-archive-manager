@@ -54,7 +54,7 @@ class TimestampCorrectionPreview:
 
 def _matches_filename(filename: str, prefix: str, start: int, end: int) -> bool:
     stem = PurePosixPath(filename).stem
-    match = re.fullmatch(rf"{re.escape(prefix)}(\\d+)", stem, flags=re.IGNORECASE)
+    match = re.fullmatch(rf"{re.escape(prefix)}(\d+)", stem, flags=re.IGNORECASE)
     if match is None:
         return False
     number = int(match.group(1))

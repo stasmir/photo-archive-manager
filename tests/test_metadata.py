@@ -125,3 +125,56 @@ def test_metadata_error_for_one_file_does_not_stop_remaining_files(
     assert rows["broken.jpg"].status == "error"
     assert rows["healthy.jpg"].status == "found"
 
+
+
+def test_extracts_camera_make_model_and_body_serial_number(tmp_path: Path, monkeypatch) -> None:
+    photo = tmp_path / "camera.jpg"
+    photo.write_bytes(b"synthetic image bytes")
+    import photo_archive.infrastructure.metadata.exif_reader as reader
+
+    monkeypatch.setattr(
+        reader.exifread,
+        "process_file",
+        lambda *_a, **_k: {
+            "Image Make": "NIKON CORPORATION",
+            "Image Model": "NIKON D300",
+            "EXIF BodySerialNumber": "D300-SERIAL-123",
+            "EXIF DateTimeOriginal": "2024:08:15 12:34:56",
+        },
+    )
+
+    result = extract_capture_metadata(photo)
+
+    assert result.camera_make == "NIKON CORPORATION"
+    assert result.camera_model == "NIKON D300"
+    assert result.camera_serial_number == "D300-SERIAL-123"
+    assert result.capture_datetime == "2024-08-15T12:34:56"
+
+
+def test_camera_metadata_is_persisted_separately(tmp_path: Path, monkeypatch) -> None:
+    from photo_archive.application.metadata.service import MediaCameraMetadataRecord
+    from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
+
+    root = tmp_path / "disk"
+    root.mkdir()
+    _write_jpeg(root / "camera.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "disk-1", root)
+
+    monkeypatch.setattr(
+        "photo_archive.application.metadata.service.extract_capture_metadata",
+        lambda _path: CaptureMetadata(
+            status="not_found",
+            camera_make="NIKON CORPORATION",
+            camera_model="NIKON D300",
+            camera_serial_number="D300-SERIAL-123",
+        ),
+    )
+
+    assert extract_volume_metadata(catalog, "disk-1") == 1
+    with catalog.session() as session:
+        record = session.query(MediaCameraMetadataRecord).one()
+
+    assert record.camera_make == "NIKON CORPORATION"
+    assert record.camera_model == "NIKON D300"
+    assert record.camera_serial_number == "D300-SERIAL-123"

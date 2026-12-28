@@ -100,6 +100,39 @@ class MediaPerceptualHashRecord(Base):
     hashed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class MigrationJobRecord(Base):
+    """Durable record of a planned or executed migration."""
+
+    __tablename__ = "migration_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
+    source_root: Mapped[str] = mapped_column(String(2048))
+    destination_root: Mapped[str] = mapped_column(String(2048))
+    status: Mapped[str] = mapped_column(String(32), default="planned")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_summary: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
+class MigrationFileRecord(Base):
+    """Per-file migration journal entry; verified copies can be recognised on re-planning."""
+
+    __tablename__ = "migration_files"
+    __table_args__ = (UniqueConstraint("job_id", "relative_path", name="uq_migration_job_path"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("migration_jobs.id"), index=True)
+    relative_path: Mapped[str] = mapped_column(String(4096))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    expected_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    destination_path: Mapped[str] = mapped_column(String(4096))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
 class InventoryCatalog:
     """Owns catalog sessions and idempotent inventory upserts."""
 

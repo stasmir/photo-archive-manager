@@ -9,6 +9,7 @@ from photo_archive.application.timestamp_correction.service import (
     corrected_timestamp_for_file,
     disable_timestamp_correction,
     preview_timestamp_correction,
+    update_timestamp_correction_offset,
 )
 from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
 from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
@@ -81,6 +82,15 @@ def test_scoped_timestamp_correction_preview_apply_and_undo(tmp_path: Path, monk
 
     assert corrected_timestamp_for_file(catalog, records["ART_2632.JPG"]).endswith("17:37:00")
     assert corrected_timestamp_for_file(catalog, records["ART_2780.JPG"]).endswith("10:00:00")
+
+    # Add a calendar-date shift while preserving the existing +07:37 time correction.
+    update_timestamp_correction_offset(
+        catalog, rule_id, 34 * 86400 + 7 * 3600 + 37 * 60
+    )
+    corrected = corrected_timestamp_for_file(catalog, records["ART_2632.JPG"])
+    assert corrected is not None
+    assert corrected.endswith("17:37:00")
+    assert corrected[:10] == "2025-12-14"  # ART_2632's synthetic original date is 2025-11-10.
 
     disable_timestamp_correction(catalog, rule_id)
     assert corrected_timestamp_for_file(catalog, records["ART_2632.JPG"]).endswith("10:00:00")

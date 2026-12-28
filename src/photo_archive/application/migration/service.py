@@ -8,17 +8,17 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from uuid import uuid4
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import select
 
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
-    MigrationFileRecord,
-    MigrationJobRecord,
     MediaFileRecord,
     MediaHashRecord,
+    MigrationFileRecord,
+    MigrationJobRecord,
     VolumeRecord,
 )
 
@@ -86,6 +86,7 @@ def _hash_file(path: Path) -> str:
         while chunk := file.read(_CHUNK_SIZE):
             digest.update(chunk)
     return digest.hexdigest()
+
 
 def _available_bytes(path: Path) -> int:
     candidate = path

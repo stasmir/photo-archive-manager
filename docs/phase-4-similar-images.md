@@ -17,4 +17,6 @@
 
 ## Performance
 
-The first implementation compares the pHash values pairwise. This is straightforward and suitable for small validation collections, but is quadratic in the number of hashed images. Before running it across a multi-million-image archive, replace the pairwise pass with a BK-tree or another indexed Hamming-neighbour search and benchmark it on representative data.
+Candidate generation uses multi-index hashing. Each 64-bit pHash is split into max_distance + 1 disjoint bit chunks and indexed by chunk value. By the pigeonhole principle, any pair within the configured Hamming threshold must share at least one complete chunk, so the index does not discard valid matches. Candidate pairs are then checked with the exact 64-bit Hamming distance.
+
+This avoids the unconditional all-pairs comparison for typical thresholds and broadly distributed hashes. Dense clusters (for example, many identical hashes) can still produce quadratic candidate counts; that is unavoidable when the requested result itself contains a large number of matching pairs. Threshold 64 intentionally compares all pairs. The implementation remains read-only and requires no database migration.

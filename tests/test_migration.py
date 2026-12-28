@@ -28,8 +28,7 @@ def _catalog_with_file(tmp_path: Path, content: bytes = b"photo bytes") -> tuple
     stat = media.stat()
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
     now = datetime.now(UTC)
-    with catalog.session() as session:
-        with session.begin():
+    with catalog.session() as session, session.begin():
             session.add(VolumeRecord(
                 id="disk-1", volume_name="Source", mount_path_last_seen=str(source),
                 status="online", first_seen_at=now, last_seen_at=now,

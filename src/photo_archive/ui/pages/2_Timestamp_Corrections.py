@@ -13,6 +13,7 @@ from photo_archive.application.timestamp_correction.service import (
     apply_timestamp_correction,
     disable_timestamp_correction,
     preview_timestamp_correction,
+    update_timestamp_correction_offset,
 )
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
@@ -154,7 +155,6 @@ if pending and pending["volume_id"] == volume_id:
         if st.button("Apply virtual correction", type="primary", disabled=not approved or bool(preview.conflicts)):
             try:
                 if pending.get("existing_rule_id") is not None:
-                    from photo_archive.application.timestamp_correction.service import update_timestamp_correction_offset
                     update_timestamp_correction_offset(
                         catalog, pending["existing_rule_id"], pending["offset_seconds"]
                     )

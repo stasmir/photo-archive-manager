@@ -20,6 +20,7 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.application.timestamp_correction.service import corrected_timestamps_for_volume
 from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.similarity.service import (
     find_similar_images,
@@ -165,11 +166,14 @@ if volumes:
         latest = jobs[0]
         st.caption(f"Latest scan: {latest.status} · {latest.files_processed:,} files processed · {latest.updated_at}")
 
+    effective_timestamps = corrected_timestamps_for_volume(catalog, selected_id)
     search = st.text_input("Filter by path or filename")
     visible = [
         {
             "relative_path": record.relative_path,
             "filename": record.filename,
+            "capture_datetime": effective_timestamps.get(record.id, (None, None))[1] or "",
+            "original_capture_datetime": effective_timestamps.get(record.id, (None, None))[0] or "",
             "format": record.format_family,
             "kind": record.media_kind,
             "size_mb": round(record.size_bytes / (1024 ** 2), 2),
@@ -406,9 +410,17 @@ if volumes:
         "Unmatched files remain independent; no files are modified."
     )
 
+    export_rows = catalog.export_rows(selected_id)
+    record_ids_by_path = {record.relative_path: record.id for record in records}
+    for export_row in export_rows:
+        original_timestamp, effective_timestamp = effective_timestamps.get(
+            record_ids_by_path[export_row["relative_path"]], (None, None)
+        )
+        export_row["original_capture_datetime"] = original_timestamp or ""
+        export_row["capture_datetime"] = effective_timestamp or ""
     st.download_button(
         "Download full inventory (CSV)",
-        data=inventory_csv(catalog.export_rows(selected_id)),
+        data=inventory_csv(export_rows),
         file_name=f"inventory-{selected_id}.csv",
         mime="text/csv",
     )

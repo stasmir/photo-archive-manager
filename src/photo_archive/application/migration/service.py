@@ -64,6 +64,17 @@ def _is_within(path: Path, parent: Path) -> bool:
     return True
 
 
+def _contains_symlink(path: Path, root: Path) -> bool:
+    """Return whether any existing component below root is a symlink."""
+    relative = path.relative_to(root)
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def _available_bytes(path: Path) -> int:
     candidate = path
     while not candidate.exists() and candidate != candidate.parent:
@@ -131,8 +142,11 @@ def plan_migration(
         except OSError as exc:
             items.append(MigrationItem(relative_path, size, digest, "source_unavailable", str(exc)))
             continue
-        if source.is_symlink() or not source.is_file():
-            items.append(MigrationItem(relative_path, size, digest, "unsafe_source", "Source is not a regular, non-symlink file."))
+        if _contains_symlink(source, source_root) or not source.is_file():
+            items.append(MigrationItem(relative_path, size, digest, "unsafe_source", "Source path contains a symlink or is not a regular file."))
+            continue
+        if _contains_symlink(target, target_root):
+            items.append(MigrationItem(relative_path, size, digest, "unsafe_destination", "Destination path contains a symlink."))
             continue
         if (stat.st_size, stat.st_mtime_ns) != (size, mtime_ns) or (stat.st_size, stat.st_mtime_ns) != (hash_size, hash_mtime):
             items.append(MigrationItem(relative_path, size, digest, "source_changed", "Source differs from the inventory or hash observation."))
@@ -173,6 +187,13 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False) -> Migrati
     if plan.destination_root == plan.source_root or _is_within(plan.destination_root, plan.source_root):
         raise ValueError("Destination must not be the source volume or a folder inside it.")
 
+    available_now = _available_bytes(plan.destination_root)
+    if plan.total_bytes > available_now:
+        raise OSError(
+            f"Insufficient destination space at execution time: need {plan.total_bytes:,} bytes; "
+            f"available {available_now:,} bytes."
+        )
+
     copied_files: list[CopiedFile] = []
     for item in plan.items:
         source = plan.source_root / item.relative_path
@@ -180,8 +201,10 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False) -> Migrati
         temporary: Path | None = None
         try:
             before = source.stat()
-            if source.is_symlink() or not source.is_file() or before.st_size != item.size_bytes:
-                raise OSError("Source file is no longer the planned regular file or its size changed.")
+            if _contains_symlink(source, plan.source_root) or not source.is_file() or before.st_size != item.size_bytes:
+                raise OSError("Source path is no longer a regular, non-symlink file or its size changed.")
+            if _contains_symlink(destination, plan.destination_root):
+                raise OSError("Destination path contains a symlink.")
             destination.parent.mkdir(parents=True, exist_ok=True)
             if destination.exists() or destination.is_symlink():
                 raise FileExistsError(f"Refusing to overwrite existing destination: {destination}")

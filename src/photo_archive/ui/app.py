@@ -178,26 +178,35 @@ if volumes:
         date.fromisoformat(values[1][:10])
         for _, values in dated_values
     ]
+    filter_by_capture_date = st.checkbox(
+        "Filter by capture date",
+        value=False,
+        key=f"filter_by_capture_date_{selected_id}",
+        help="When disabled, files without a capture date remain visible.",
+    )
     date_range = None
-    if available_dates:
-        date_range = st.date_input(
-            "Capture date range (uses corrected timestamps)",
-            value=(min(available_dates), max(available_dates)),
-            key=f"capture_date_range_{selected_id}",
-        )
+    if filter_by_capture_date:
+        if available_dates:
+            date_range = st.date_input(
+                "Capture date range (uses corrected timestamps)",
+                value=(min(available_dates), max(available_dates)),
+                min_value=min(available_dates),
+                max_value=max(available_dates),
+                key=f"capture_date_range_{selected_id}",
+            )
+        else:
+            st.info("No capture dates are available for this volume.")
     visible = []
     for record in records:
-        original_timestamp, effective_timestamp = effective_timestamps.get(
-            record.id, (None, None)
-        )
+        _, effective_timestamp = effective_timestamps.get(record.id, (None, None))
         if search and search.casefold() not in record.relative_path.casefold():
             continue
-        if date_range and len(date_range) == 2 and effective_timestamp:
-            capture_date = __import__("datetime").date.fromisoformat(effective_timestamp[:10])
+        if filter_by_capture_date and date_range and len(date_range) == 2:
+            if not effective_timestamp:
+                continue
+            capture_date = date.fromisoformat(effective_timestamp[:10])
             if not date_range[0] <= capture_date <= date_range[1]:
                 continue
-        elif date_range and len(date_range) == 2 and not effective_timestamp:
-            continue
         visible.append(
             {
                 "relative_path": record.relative_path,

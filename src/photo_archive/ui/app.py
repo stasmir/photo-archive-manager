@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 
 import streamlit as st
@@ -18,6 +20,7 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.similarity.service import (
     find_similar_images,
     hash_volume_for_similarity,
@@ -342,6 +345,66 @@ if volumes:
                 for row in metadata_rows
             ], use_container_width=True, hide_index=True,
         )
+
+    st.subheader("RAW/JPEG companion pairs")
+    st.caption(
+        "Review-only matches require the same volume, directory, filename stem and "
+        "successfully extracted capture timestamp. Unmatched files are not guessed."
+    )
+    raw_jpeg_pairs = find_raw_jpeg_pairs(catalog, selected_id)
+    paired_raw_paths = {pair.raw_path for pair in raw_jpeg_pairs}
+    paired_jpeg_paths = {pair.jpeg_path for pair in raw_jpeg_pairs}
+    raw_paths = {
+        record.relative_path for record in records
+        if Path(record.relative_path).suffix.casefold()
+        in {".nef", ".cr2", ".cr3", ".arw", ".raf", ".orf", ".rw2", ".dng"}
+    }
+    jpeg_paths = {
+        record.relative_path for record in records
+        if Path(record.relative_path).suffix.casefold() in {".jpg", ".jpeg"}
+    }
+    st.metric("Confirmed RAW/JPEG pairs", f"{len(raw_jpeg_pairs):,}")
+    pair_rows = [
+        {
+            "RAW file": pair.raw_path,
+            "JPEG file": pair.jpeg_path,
+            "Capture date": pair.capture_datetime,
+        }
+        for pair in raw_jpeg_pairs
+    ]
+    pair_filter = st.text_input(
+        "Filter RAW/JPEG pairs by filename or folder",
+        key=f"raw_jpeg_filter_{selected_id}",
+    )
+    filtered_pairs = [
+        row for row in pair_rows
+        if not pair_filter
+        or pair_filter.casefold() in row["RAW file"].casefold()
+        or pair_filter.casefold() in row["JPEG file"].casefold()
+    ]
+    st.write(f"Showing {len(filtered_pairs):,} of {len(pair_rows):,} confirmed pairs")
+    if filtered_pairs:
+        st.dataframe(filtered_pairs, use_container_width=True, hide_index=True)
+        pair_csv = io.StringIO(newline="")
+        pair_writer = csv.DictWriter(
+            pair_csv, fieldnames=["RAW file", "JPEG file", "Capture date"]
+        )
+        pair_writer.writeheader()
+        pair_writer.writerows(filtered_pairs)
+        st.download_button(
+            "Download RAW/JPEG pairs (CSV)",
+            data=pair_csv.getvalue().encode("utf-8-sig"),
+            file_name=f"raw-jpeg-pairs-{selected_id}.csv",
+            mime="text/csv",
+            key=f"download_raw_jpeg_pairs_{selected_id}",
+        )
+    else:
+        st.caption("No confirmed RAW/JPEG pairs match this filter.")
+    st.caption(
+        f"Unmatched RAW files: {len(raw_paths - paired_raw_paths):,} · "
+        f"Unmatched JPEG files: {len(jpeg_paths - paired_jpeg_paths):,}. "
+        "Unmatched files remain independent; no files are modified."
+    )
 
     st.download_button(
         "Download full inventory (CSV)",

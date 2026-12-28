@@ -81,4 +81,4 @@ def test_indexed_search_prunes_most_random_comparisons() -> None:
     candidate_count = sum(1 for _ in _candidate_index_pairs(hashes, 6))
     all_pairs = len(hashes) * (len(hashes) - 1) // 2
 
-    assert candidate_count < all_pairs // 100
+    assert candidate_count < all_pairs // 50

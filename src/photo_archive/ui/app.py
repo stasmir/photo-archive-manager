@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date
 from pathlib import Path
 
 import streamlit as st
@@ -20,6 +21,7 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.application.timestamp_correction.service import corrected_timestamps_for_volume
 from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.similarity.service import (
     find_similar_images,
@@ -165,20 +167,69 @@ if volumes:
         latest = jobs[0]
         st.caption(f"Latest scan: {latest.status} · {latest.files_processed:,} files processed · {latest.updated_at}")
 
+    effective_timestamps = corrected_timestamps_for_volume(catalog, selected_id)
     search = st.text_input("Filter by path or filename")
-    visible = [
-        {
-            "relative_path": record.relative_path,
-            "filename": record.filename,
-            "format": record.format_family,
-            "kind": record.media_kind,
-            "size_mb": round(record.size_bytes / (1024 ** 2), 2),
-        }
+    dated_values = [
+        (record, effective_timestamps.get(record.id, (None, None)))
         for record in records
-        if not search or search.casefold() in record.relative_path.casefold()
+        if effective_timestamps.get(record.id, (None, None))[1]
     ]
+    available_dates = [
+        date.fromisoformat(values[1][:10])
+        for _, values in dated_values
+    ]
+    filter_by_capture_date = st.checkbox(
+        "Filter by capture date",
+        value=False,
+        key=f"filter_by_capture_date_{selected_id}",
+        help="When disabled, files without a capture date remain visible.",
+    )
+    date_range = None
+    if filter_by_capture_date:
+        if available_dates:
+            date_range = st.date_input(
+                "Capture date range (uses corrected timestamps)",
+                value=(min(available_dates), max(available_dates)),
+                min_value=min(available_dates),
+                max_value=max(available_dates),
+                key=f"capture_date_range_{selected_id}",
+            )
+        else:
+            st.info("No capture dates are available for this volume.")
+    visible = []
+    for record in records:
+        _, effective_timestamp = effective_timestamps.get(record.id, (None, None))
+        if search and search.casefold() not in record.relative_path.casefold():
+            continue
+        if filter_by_capture_date and date_range and len(date_range) == 2:
+            if not effective_timestamp:
+                continue
+            capture_date = date.fromisoformat(effective_timestamp[:10])
+            if not date_range[0] <= capture_date <= date_range[1]:
+                continue
+        visible.append(
+            {
+                "relative_path": record.relative_path,
+                "filename": record.filename,
+                "capture_datetime": effective_timestamp or "",
+                "format": record.format_family,
+                "kind": record.media_kind,
+                "size_mb": round(record.size_bytes / (1024 ** 2), 2),
+            }
+        )
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    if dated_values:
+        daily_counts = {}
+        for _, (_, effective_timestamp) in dated_values:
+            day = effective_timestamp[:10]
+            daily_counts[day] = daily_counts.get(day, 0) + 1
+        st.caption("Photos grouped by corrected capture date")
+        st.dataframe(
+            [{"capture_date": day, "files": count} for day, count in sorted(daily_counts.items())],
+            use_container_width=True,
+            hide_index=True,
+        )
     st.subheader("Safe migration")
     st.caption("Build a dry-run plan first. Execution requires separate approval. Source files are never deleted or modified.")
     migration_destination = st.text_input(
@@ -337,11 +388,23 @@ if volumes:
         ).all()
     if metadata_rows:
         st.subheader("Capture metadata")
+        original_by_path = {
+            record.relative_path: effective_timestamps.get(record.id, (None, None))[0]
+            for record in records
+        }
+        effective_by_path = {
+            record.relative_path: effective_timestamps.get(record.id, (None, None))[1]
+            for record in records
+        }
         st.dataframe(
             [
-                {"relative_path": row.relative_path, "status": row.status,
-                 "capture_datetime": row.capture_datetime or "",
-                 "source_tag": row.source_tag or ""}
+                {
+                    "relative_path": row.relative_path,
+                    "status": row.status,
+                    "capture_datetime": effective_by_path.get(row.relative_path) or "",
+                    "original_capture_datetime": original_by_path.get(row.relative_path) or "",
+                    "source_tag": row.source_tag or "",
+                }
                 for row in metadata_rows
             ], use_container_width=True, hide_index=True,
         )
@@ -406,9 +469,17 @@ if volumes:
         "Unmatched files remain independent; no files are modified."
     )
 
+    export_rows = catalog.export_rows(selected_id)
+    record_ids_by_path = {record.relative_path: record.id for record in records}
+    for export_row in export_rows:
+        original_timestamp, effective_timestamp = effective_timestamps.get(
+            record_ids_by_path[export_row["relative_path"]], (None, None)
+        )
+        export_row["original_capture_datetime"] = original_timestamp or ""
+        export_row["capture_datetime"] = effective_timestamp or ""
     st.download_button(
         "Download full inventory (CSV)",
-        data=inventory_csv(catalog.export_rows(selected_id)),
+        data=inventory_csv(export_rows),
         file_name=f"inventory-{selected_id}.csv",
         mime="text/csv",
     )

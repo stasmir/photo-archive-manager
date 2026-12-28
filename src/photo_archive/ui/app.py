@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date
 from pathlib import Path
 
 import streamlit as st
@@ -174,7 +175,7 @@ if volumes:
         if effective_timestamps.get(record.id, (None, None))[1]
     ]
     available_dates = [
-        __import__("datetime").date.fromisoformat(values[1][:10])
+        date.fromisoformat(values[1][:10])
         for _, values in dated_values
     ]
     date_range = None

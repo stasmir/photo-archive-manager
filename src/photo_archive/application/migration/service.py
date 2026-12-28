@@ -7,7 +7,9 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import select
 
@@ -15,6 +17,8 @@ from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
     MediaHashRecord,
+    MigrationFileRecord,
+    MigrationJobRecord,
     VolumeRecord,
 )
 
@@ -39,6 +43,7 @@ class MigrationPlan:
     total_bytes: int
     available_bytes: int
     ready: bool
+    job_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +78,14 @@ def _contains_symlink(path: Path, root: Path) -> bool:
         if current.is_symlink():
             return True
     return False
+
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(_CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _available_bytes(path: Path) -> int:
@@ -152,15 +165,38 @@ def plan_migration(
             items.append(MigrationItem(relative_path, size, digest, "source_changed", "Source differs from the inventory or hash observation."))
             continue
         if target.exists() or target.is_symlink():
-            items.append(MigrationItem(relative_path, size, digest, "destination_exists", "Existing destination will never be overwritten."))
+            if target.is_file() and not target.is_symlink():
+                try:
+                    if target.stat().st_size == size and _hash_file(target) == digest:
+                        items.append(MigrationItem(relative_path, size, digest, "already_verified", "Destination matches the stored SHA-256 baseline."))
+                        continue
+                except OSError:
+                    pass
+            items.append(MigrationItem(relative_path, size, digest, "destination_exists", "Existing destination differs from the expected file and will never be overwritten."))
             continue
         items.append(MigrationItem(relative_path, size, digest, "ready"))
 
     total = sum(item.size_bytes for item in items if item.status == "ready")
-    ready = bool(items) and all(item.status == "ready" for item in items) and total <= available
+    ready = bool(items) and all(item.status in {"ready", "already_verified"} for item in items) and total <= available
     if total > available:
         items.append(MigrationItem("", 0, "", "insufficient_space", f"Need {total:,} bytes; available {available:,} bytes."))
-    return MigrationPlan(volume_id, source_root, target_root, tuple(items), total, available, ready)
+    now = datetime.now(UTC)
+    job_id = str(uuid4())
+    with catalog.session() as session, session.begin():
+        session.add(MigrationJobRecord(
+            id=job_id, volume_id=volume_id, source_root=str(source_root),
+            destination_root=str(target_root), status="planned", started_at=now,
+            updated_at=now, completed_at=None, error_summary=None,
+        ))
+        for item in items:
+            if item.relative_path:
+                session.add(MigrationFileRecord(
+                    job_id=job_id, relative_path=item.relative_path, size_bytes=item.size_bytes,
+                    expected_sha256=item.expected_sha256, status=item.status,
+                    destination_path=str(target_root / item.relative_path), updated_at=now,
+                    error=item.detail or None,
+                ))
+    return MigrationPlan(volume_id, source_root, target_root, tuple(items), total, available, ready, job_id)
 
 
 def _copy_and_hash(source: Path, temporary: Path) -> tuple[str, int]:
@@ -176,7 +212,7 @@ def _copy_and_hash(source: Path, temporary: Path) -> tuple[str, int]:
     return digest.hexdigest(), copied
 
 
-def execute_migration(plan: MigrationPlan, *, approved: bool = False) -> MigrationResult:
+def execute_migration(plan: MigrationPlan, *, approved: bool = False, catalog: InventoryCatalog | None = None) -> MigrationResult:
     """Copy a valid plan only after explicit approval; never overwrite or delete source files."""
     if not approved:
         raise PermissionError("Migration requires explicit approval (approved=True).")
@@ -195,11 +231,26 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False) -> Migrati
         )
 
     copied_files: list[CopiedFile] = []
+    if catalog is not None:
+        with catalog.session() as session, session.begin():
+            job = session.get(MigrationJobRecord, plan.job_id)
+            if job is None:
+                raise ValueError(f"Unknown migration journal: {plan.job_id}")
+            job.status = "running"
+            job.updated_at = datetime.now(UTC)
     for item in plan.items:
+        if item.status == "already_verified":
+            continue
         source = plan.source_root / item.relative_path
         destination = plan.destination_root / item.relative_path
         temporary: Path | None = None
         try:
+            if catalog is not None:
+                with catalog.session() as session, session.begin():
+                    journal = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == plan.job_id, MigrationFileRecord.relative_path == item.relative_path))
+                    if journal is not None:
+                        journal.status = "copying"
+                        journal.updated_at = datetime.now(UTC)
             before = source.stat()
             if _contains_symlink(source, plan.source_root) or not source.is_file() or before.st_size != item.size_bytes:
                 raise OSError("Source path is no longer a regular, non-symlink file or its size changed.")
@@ -224,10 +275,41 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False) -> Migrati
             temporary.unlink()
             temporary = None
             copied_files.append(CopiedFile(item.relative_path, copied_size, digest, destination))
+            if catalog is not None:
+                with catalog.session() as session, session.begin():
+                    journal = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == plan.job_id, MigrationFileRecord.relative_path == item.relative_path))
+                    if journal is not None:
+                        journal.status = "verified"
+                        journal.updated_at = datetime.now(UTC)
+                        journal.error = None
         except OSError as exc:
+            if catalog is not None:
+                with catalog.session() as session, session.begin():
+                    journal = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == plan.job_id, MigrationFileRecord.relative_path == item.relative_path))
+                    job = session.get(MigrationJobRecord, plan.job_id)
+                    if journal is not None:
+                        journal.status = "failed"
+                        journal.updated_at = datetime.now(UTC)
+                        journal.error = f"{type(exc).__name__}: {exc}"
+                    if job is not None:
+                        job.status = "failed"
+                        job.updated_at = datetime.now(UTC)
+                        job.error_summary = f"{item.relative_path}: {type(exc).__name__}: {exc}"
             return MigrationResult(tuple(copied_files), item.relative_path, f"{type(exc).__name__}: {exc}")
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
+    if catalog is not None:
+        with catalog.session() as session, session.begin():
+            job = session.get(MigrationJobRecord, plan.job_id)
+            if job is not None:
+                job.status = "completed"
+                job.updated_at = datetime.now(UTC)
+                job.completed_at = job.updated_at
+                job.error_summary = None
+            rows = session.scalars(select(MigrationFileRecord).where(MigrationFileRecord.job_id == plan.job_id, MigrationFileRecord.status == "already_verified")).all()
+            for journal in rows:
+                journal.status = "verified"
+                journal.updated_at = datetime.now(UTC)
     return MigrationResult(tuple(copied_files), None, None)

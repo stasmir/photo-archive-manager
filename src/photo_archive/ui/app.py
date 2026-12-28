@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from photo_archive.application.backup.verification import verify_volume
 from photo_archive.application.duplicates.service import find_exact_duplicates, hash_volume
+from photo_archive.application.migration.service import execute_migration, plan_migration
 from photo_archive.application.metadata.service import (
     MediaMetadataRecord,
     extract_volume_metadata,
@@ -29,6 +30,7 @@ from photo_archive.infrastructure.database.backup import backup_catalog, check_c
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
+    MigrationJobRecord,
     ScanJobRecord,
     VolumeRecord,
 )
@@ -174,6 +176,59 @@ if volumes:
     ]
     st.write(f"Showing {len(visible):,} catalogued files")
     st.dataframe(visible, use_container_width=True, hide_index=True)
+    st.subheader("Safe migration")
+    st.caption("Build a dry-run plan first. Execution requires separate approval. Source files are never deleted or modified.")
+    migration_destination = st.text_input(
+        "Destination folder on a separate backup drive",
+        placeholder="/Volumes/BackupDrive/PhotoArchive",
+        key=f"migration_destination_{selected_id}",
+    )
+    if st.button("Build migration dry-run", key=f"migration_plan_{selected_id}"):
+        try:
+            if not migration_destination.strip():
+                raise ValueError("Enter a destination folder.")
+            with st.spinner("Checking source files, SHA-256 baselines, destination and capacity…"):
+                st.session_state["migration_plan"] = plan_migration(catalog, selected_id, Path(migration_destination).expanduser())
+            st.session_state["migration_plan_volume"] = selected_id
+            st.success("Dry-run plan created. Review every item before approving execution.")
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Migration planning failed: {type(exc).__name__}: {exc}")
+
+    migration_plan = st.session_state.get("migration_plan")
+    if migration_plan is not None and st.session_state.get("migration_plan_volume") == selected_id:
+        st.write(f"Plan {migration_plan.job_id} · {migration_plan.total_bytes:,} bytes to copy · {migration_plan.available_bytes:,} bytes available")
+        st.dataframe(
+            [{"path": item.relative_path, "size_bytes": item.size_bytes, "status": item.status, "detail": item.detail} for item in migration_plan.items],
+            use_container_width=True, hide_index=True,
+        )
+        if migration_plan.ready:
+            st.success("Plan is ready. Already-verified destination files will be skipped.")
+            approve_migration = st.checkbox("I reviewed this plan and approve copying the listed files.", key=f"approve_migration_{migration_plan.job_id}")
+            if st.button("Execute approved migration", type="primary", disabled=not approve_migration, key=f"execute_migration_{migration_plan.job_id}"):
+                try:
+                    with st.spinner("Copying and verifying files…"):
+                        result = execute_migration(migration_plan, approved=True, catalog=catalog)
+                    if result.error:
+                        st.error(f"Migration stopped at {result.failed_path}: {result.error}. Rebuild the plan to resume safely.")
+                    else:
+                        st.success(f"Migration completed. {len(result.copied):,} new files copied and verified; previously verified files were skipped.")
+                    st.session_state.pop("migration_plan", None)
+                except (OSError, ValueError, PermissionError, SQLAlchemyError) as exc:
+                    st.error(f"Migration did not complete: {type(exc).__name__}: {exc}")
+        else:
+            st.warning("This plan is not ready. Resolve every flagged item and build a new plan.")
+
+        with catalog.session() as session:
+            history = session.scalars(
+                select(MigrationJobRecord).where(MigrationJobRecord.volume_id == selected_id).order_by(MigrationJobRecord.updated_at.desc()).limit(5)
+            ).all()
+        if history:
+            st.caption("Recent migration history")
+            st.dataframe(
+                [{"job_id": job.id, "status": job.status, "destination": job.destination_root, "updated_at": job.updated_at, "error": job.error_summary or ""} for job in history],
+                use_container_width=True, hide_index=True,
+            )
+
     st.subheader("Visually similar images")
     st.caption("Candidate pairs only. Review the original files before drawing conclusions.")
     similarity_threshold = st.slider(

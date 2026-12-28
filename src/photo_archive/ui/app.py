@@ -10,6 +10,7 @@ import streamlit as st
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from photo_archive.application.backup.verification import verify_volume
 from photo_archive.application.duplicates.service import find_exact_duplicates, hash_volume
 from photo_archive.application.metadata.service import (
     MediaMetadataRecord,
@@ -24,6 +25,7 @@ from photo_archive.infrastructure.filesystem.volume_identity import (
     VolumeIdentityError,
     detect_macos_volume,
 )
+from photo_archive.infrastructure.database.backup import backup_catalog, check_catalog_integrity
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
@@ -108,6 +110,32 @@ metric1.metric("Registered volumes", len(volumes))
 metric2.metric("Catalogued media files", f"{total_files:,}")
 metric3.metric("Catalogued size", f"{total_bytes / (1024 ** 3):,.1f} GB")
 
+st.subheader("Catalog backup")
+st.caption("Create a consistent SQLite backup. Choose a destination on a different physical disk where possible.")
+backup_destination_text = st.text_input(
+    "Backup file destination",
+    placeholder="/Volumes/BackupDrive/photo-archive-catalog.sqlite3",
+    key="catalog_backup_destination",
+)
+if st.button("Create catalog backup"):
+    try:
+        if not backup_destination_text.strip():
+            raise ValueError("Enter a backup destination path.")
+        backup_destination = Path(backup_destination_text).expanduser()
+        if backup_destination.exists():
+            raise FileExistsError(
+                f"Destination already exists; choose a new filename to avoid replacing a backup: {backup_destination}"
+            )
+        with st.spinner("Creating and checking catalog backup…"):
+            backup_result = backup_catalog(catalog, backup_destination)
+        st.success(
+            f"Backup created: {backup_result.path} · {backup_result.size_bytes:,} bytes · "
+            f"SHA-256: {backup_result.sha256}"
+        )
+        st.caption(f"SQLite integrity check: {check_catalog_integrity(backup_result.path)}")
+    except (OSError, ValueError, SQLAlchemyError) as exc:
+        st.error(f"Catalog backup did not complete: {type(exc).__name__}: {exc}")
+
 if volumes:
     st.subheader("Volumes")
     options = {
@@ -181,6 +209,30 @@ if volumes:
         )
     else:
         st.caption("No similar-image candidates recorded at this threshold.")
+
+    st.subheader("Media integrity verification")
+    st.caption("Re-hashes files against an existing SHA-256 baseline. This is read-only and does not update the catalog.")
+    if st.button("Verify media files against stored hashes"):
+        try:
+            with st.spinner("Verifying media files…"):
+                verification = verify_volume(catalog, selected_id)
+            st.success(
+                f"Verification finished: {verification.verified:,} verified, "
+                f"{verification.checked:,} checked, {len(verification.issues):,} issues."
+            )
+            if verification.issues:
+                st.dataframe(
+                    [
+                        {"relative_path": issue.relative_path, "status": issue.status, "detail": issue.detail}
+                        for issue in verification.issues
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.caption("No verification issues were found.")
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Media verification did not complete: {type(exc).__name__}: {exc}")
 
     st.subheader("Exact duplicates")
     if st.button("Calculate SHA-256 hashes for this volume"):

@@ -135,13 +135,72 @@ def _save(
         record.hashed_at = datetime.now(UTC)
 
 
+class _BKNode:
+    """A node in a BK-tree keyed by 64-bit perceptual hashes."""
+
+    def __init__(self, value: int, item_index: int) -> None:
+        self.value = value
+        self.item_indices = [item_index]
+        self.children: dict[int, _BKNode] = {}
+
+
+class _BKTree:
+    """Metric index for exact Hamming-radius queries."""
+
+    def __init__(self) -> None:
+        self.root: _BKNode | None = None
+
+    def add(self, value: int, item_index: int) -> None:
+        if self.root is None:
+            self.root = _BKNode(value, item_index)
+            return
+
+        node = self.root
+        while True:
+            distance = (value ^ node.value).bit_count()
+            if distance == 0:
+                node.item_indices.append(item_index)
+                return
+            child = node.children.get(distance)
+            if child is None:
+                node.children[distance] = _BKNode(value, item_index)
+                return
+            node = child
+
+    def query(self, value: int, max_distance: int) -> list[int]:
+        """Return indices within the requested Hamming radius."""
+        if self.root is None:
+            return []
+
+        matches: list[int] = []
+        pending = [self.root]
+        while pending:
+            node = pending.pop()
+            distance = (value ^ node.value).bit_count()
+            if distance <= max_distance:
+                matches.extend(node.item_indices)
+
+            lower = distance - max_distance
+            upper = distance + max_distance
+            pending.extend(
+                child for edge_distance, child in node.children.items()
+                if lower <= edge_distance <= upper
+            )
+        return matches
+
+
 def find_similar_images(
     catalog: InventoryCatalog,
     volume_id: str | None = None,
     *,
     max_distance: int = 6,
 ) -> list[SimilarImagePair]:
-    """Return image pairs whose 64-bit pHashes are within the Hamming threshold."""
+    """Return image pairs whose 64-bit pHashes are within the Hamming threshold.
+
+    A BK-tree narrows comparisons to metric-neighbour candidates. The final
+    Hamming distance is still calculated exactly, so the index does not change
+    matching semantics or introduce approximate results.
+    """
     if not 0 <= max_distance <= 64:
         raise ValueError("max_distance must be between 0 and 64")
     statement = (
@@ -161,15 +220,17 @@ def find_similar_images(
             items.append((int(hash_record.phash, 16), media_record.volume_id,
                           media_record.relative_path, hash_record.size_bytes))
 
-    # pHash comparison is deliberately explicit and bounded to hashed images only.
-    # The pairwise pass is acceptable for a first review-oriented release; a BK-tree
-    # can replace it once real archive sizes establish a performance requirement.
+    tree = _BKTree()
     results: list[SimilarImagePair] = []
-    for index, left in enumerate(items):
-        for right in items[index + 1:]:
-            distance = (left[0] ^ right[0]).bit_count()
+    for index, item in enumerate(items):
+        value = item[0]
+        for neighbour_index in tree.query(value, max_distance):
+            neighbour = items[neighbour_index]
+            distance = (value ^ neighbour[0]).bit_count()
             if distance <= max_distance:
                 results.append(SimilarImagePair(
-                    distance, (left[1], left[2]), (right[1], right[2])
+                    distance, (neighbour[1], neighbour[2]), (item[1], item[2])
                 ))
+        tree.add(value, index)
+
     return sorted(results, key=lambda pair: (pair.distance, pair.left, pair.right))

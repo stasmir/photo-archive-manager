@@ -80,6 +80,7 @@ def preview_timestamp_correction(
     end_number: int,
     offset_seconds: int,
     camera_serial_number: str,
+    exclude_rule_id: int | None = None,
 ) -> TimestampCorrectionPreview:
     """Preview exact camera/file scope and detect overlap with active rules."""
     if start_number < 0 or end_number < start_number:
@@ -113,8 +114,10 @@ def preview_timestamp_correction(
                 TimestampCorrectionRuleRecord.status == "active",
             )
         ).all()
+        if exclude_rule_id is not None:
+            active_rules = [rule for rule in active_rules if rule.id != exclude_rule_id]
 
-    candidates: list[TimestampCorrectionCandidate] = []
+    candidates: list[TimestampCorrectionCandidate] =
     conflicts: list[str] = []
     for row in rows:
         if not _matches_filename(row.filename, filename_prefix, start_number, end_number):
@@ -188,6 +191,19 @@ def apply_timestamp_correction(
         session.add(rule)
         session.flush()
         return rule.id
+
+
+def update_timestamp_correction_offset(
+    catalog: InventoryCatalog, rule_id: int, offset_seconds: int
+) -> None:
+    """Update an active rule in place after an explicit preview; source metadata is untouched."""
+    with catalog.session() as session, session.begin():
+        rule = session.get(TimestampCorrectionRuleRecord, rule_id)
+        if rule is None:
+            raise ValueError(f"Unknown timestamp correction rule: {rule_id}")
+        if rule.status != "active":
+            raise ValueError("Only an active correction rule can be adjusted.")
+        rule.offset_seconds = offset_seconds
 
 
 def disable_timestamp_correction(catalog: InventoryCatalog, rule_id: int) -> None:

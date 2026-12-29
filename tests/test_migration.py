@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
+from photo_archive.application.migration import service as migration_service
 from photo_archive.application.migration.service import (
     execute_migration,
     plan_migration,
@@ -31,23 +32,23 @@ def _catalog_with_file(tmp_path: Path, content: bytes = b"photo bytes") -> tuple
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
     now = datetime.now(UTC)
     with catalog.session() as session, session.begin():
-            session.add(VolumeRecord(
-                id="disk-1", volume_name="Source", mount_path_last_seen=str(source),
-                status="online", first_seen_at=now, last_seen_at=now,
-            ))
-            record = MediaFileRecord(
-                volume_id="disk-1", relative_path="2024/photo.jpg", filename="photo.jpg",
-                extension=".jpg", media_kind="image", format_family="image",
-                size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
-                first_seen_at=now, last_scanned_at=now,
-            )
-            session.add(record)
-            session.flush()
-            session.add(MediaHashRecord(
-                media_file_id=record.id, sha256=hashlib.sha256(content).hexdigest(),
-                size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
-                status="hashed", error=None, hashed_at=now,
-            ))
+        session.add(VolumeRecord(
+            id="disk-1", volume_name="Source", mount_path_last_seen=str(source),
+            status="online", first_seen_at=now, last_seen_at=now,
+        ))
+        record = MediaFileRecord(
+            volume_id="disk-1", relative_path="2024/photo.jpg", filename="photo.jpg",
+            extension=".jpg", media_kind="image", format_family="image",
+            size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
+            first_seen_at=now, last_scanned_at=now,
+        )
+        session.add(record)
+        session.flush()
+        session.add(MediaHashRecord(
+            media_file_id=record.id, sha256=hashlib.sha256(content).hexdigest(),
+            size_bytes=stat.st_size, mtime_ns=stat.st_mtime_ns,
+            status="hashed", error=None, hashed_at=now,
+        ))
     return catalog, source
 
 
@@ -76,6 +77,37 @@ def test_approved_copy_preserves_relative_path_and_verifies_hash(tmp_path: Path)
     assert source.joinpath("2024/photo.jpg").exists()
 
 
+def test_publish_does_not_require_hard_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = _catalog_with_file(tmp_path)
+    destination = tmp_path / "destination"
+    plan = plan_migration(catalog, "disk-1", destination)
+
+    def hard_links_are_unavailable(*args: object, **kwargs: object) -> None:
+        raise AssertionError("Migration must not depend on os.link")
+
+    monkeypatch.setattr(migration_service.os, "link", hard_links_are_unavailable)
+    result = execute_migration(plan, approved=True, catalog=catalog)
+
+    assert result.error is None
+    assert (destination / "2024/photo.jpg").read_bytes() == b"photo bytes"
+
+
+def test_bad_destination_readback_is_rejected_and_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog, _ = _catalog_with_file(tmp_path)
+    destination = tmp_path / "destination"
+    plan = plan_migration(catalog, "disk-1", destination)
+    monkeypatch.setattr(migration_service, "_hash_file", lambda _path: "incorrect")
+
+    result = execute_migration(plan, approved=True, catalog=catalog)
+
+    assert result.failed_path == "2024/photo.jpg"
+    assert result.error is not None
+    assert "Published destination failed" in result.error
+    assert not (destination / "2024/photo.jpg").exists()
+
+
 def test_existing_destination_is_never_overwritten(tmp_path: Path) -> None:
     catalog, _ = _catalog_with_file(tmp_path)
     destination = tmp_path / "destination"
@@ -99,13 +131,12 @@ def test_source_inside_destination_is_rejected(tmp_path: Path) -> None:
 def test_missing_hash_baseline_blocks_plan(tmp_path: Path) -> None:
     catalog, _ = _catalog_with_file(tmp_path)
     with catalog.session() as session, session.begin():
-            row = session.scalar(select(MediaHashRecord))
-            assert row is not None
-            session.delete(row)
+        row = session.scalar(select(MediaHashRecord))
+        assert row is not None
+        session.delete(row)
     plan = plan_migration(catalog, "disk-1", tmp_path / "destination")
     assert not plan.ready
     assert plan.items[0].status == "missing_baseline"
-
 
 
 def test_replanning_skips_a_previously_verified_destination_and_records_history(tmp_path: Path) -> None:

@@ -212,6 +212,22 @@ def _copy_and_hash(source: Path, temporary: Path) -> tuple[str, int]:
     return digest.hexdigest(), copied
 
 
+def _publish_without_overwrite(temporary: Path, destination: Path) -> None:
+    """Create the final file exclusively, without relying on filesystem hard links."""
+    created_destination = False
+    try:
+        with temporary.open("rb") as input_file, destination.open("xb") as output_file:
+            # Only clean up the path if this call successfully created it.
+            created_destination = True
+            shutil.copyfileobj(input_file, output_file, _CHUNK_SIZE)
+            output_file.flush()
+            os.fsync(output_file.fileno())
+    except OSError:
+        if created_destination:
+            destination.unlink(missing_ok=True)
+        raise
+
+
 def execute_migration(plan: MigrationPlan, *, approved: bool = False, catalog: InventoryCatalog | None = None) -> MigrationResult:
     """Copy a valid plan only after explicit approval; never overwrite or delete source files."""
     if not approved:
@@ -270,11 +286,19 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False, catalog: I
                 raise OSError("Source changed while it was being copied.")
             if copied_size != item.size_bytes or digest != item.expected_sha256:
                 raise OSError("Copied file failed size or SHA-256 verification.")
-            # A hard link publishes atomically and fails if another process created the target.
-            os.link(temporary, destination)
+            _publish_without_overwrite(temporary, destination)
             temporary.unlink()
             temporary = None
-            copied_files.append(CopiedFile(item.relative_path, copied_size, digest, destination))
+
+            # Verify the bytes read back from the actual destination, not only
+            # the temporary file that was copied from the source.
+            published_size = destination.stat().st_size
+            published_digest = _hash_file(destination)
+            if published_size != item.size_bytes or published_digest != item.expected_sha256:
+                destination.unlink(missing_ok=True)
+                raise OSError("Published destination failed size or SHA-256 verification.")
+
+            copied_files.append(CopiedFile(item.relative_path, published_size, published_digest, destination))
             if catalog is not None:
                 with catalog.session() as session, session.begin():
                     journal = session.scalar(select(MigrationFileRecord).where(MigrationFileRecord.job_id == plan.job_id, MigrationFileRecord.relative_path == item.relative_path))

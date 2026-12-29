@@ -42,6 +42,8 @@ def _jpeg(path: Path) -> bytes:
         "Exif": {
             piexif.ExifIFD.DateTimeOriginal: b"2025:11:14 10:00:00",
             piexif.ExifIFD.DateTimeDigitized: b"2025:11:14 10:00:00",
+            piexif.ExifIFD.SubSecTimeOriginal: b"123456",
+            piexif.ExifIFD.MakerNote: b"synthetic-maker-note-payload",
         },
         "GPS": {},
         "Interop": {},
@@ -153,6 +155,11 @@ def test_jpeg_export_requires_approval_and_verifies_copy(tmp_path: Path) -> None
     assert tags["Exif"][piexif.ExifIFD.DateTimeOriginal] == b"2025:11:14 11:00:00"
     assert tags["Exif"][piexif.ExifIFD.DateTimeDigitized] == b"2025:11:14 11:00:00"
     assert tags["0th"][piexif.ImageIFD.DateTime] == b"2025:11:14 11:00:00"
+    assert tags["Exif"][piexif.ExifIFD.SubSecTimeOriginal] == b"123456"
+    assert tags["Exif"][piexif.ExifIFD.MakerNote] == b"synthetic-maker-note-payload"
+    assert jpeg_writer._image_content_fingerprint(source / "002/ART_0001.JPG") == (
+        jpeg_writer._image_content_fingerprint(output)
+    )
 
     with catalog.session() as session:
         job = session.get(MetadataExportJobRecord, plan.job_id)

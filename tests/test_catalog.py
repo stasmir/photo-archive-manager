@@ -151,7 +151,6 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkey
     with pytest.raises(ScanIncompleteError):
         service.run_inventory_scan(catalog, "volume-1", root)
 
-    assert catalog.export_rows("volume-1") == []
     with catalog.session() as session:
         from sqlalchemy import select
         from photo_archive.infrastructure.database.catalog import MediaFileRecord

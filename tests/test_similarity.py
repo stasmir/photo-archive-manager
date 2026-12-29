@@ -87,6 +87,7 @@ def test_similarity_reviews_persist_and_follow_current_hashes(tmp_path: Path) ->
     from photo_archive.application.similarity.service import (
         get_similarity_reviews,
         save_similarity_review,
+        similarity_review_keys,
     )
 
     root = tmp_path / "disk"
@@ -101,10 +102,8 @@ def test_similarity_reviews_persist_and_follow_current_hashes(tmp_path: Path) ->
 
     assert get_similarity_reviews(catalog, [pair]) == {}
     save_similarity_review(catalog, pair, "same_scene")
-    assert get_similarity_reviews(catalog, [pair]) == {
-        __import__("photo_archive.application.similarity.service", fromlist=["similarity_review_key"])
-        .similarity_review_key(catalog, pair): "same_scene"
-    }
+    pair_key = similarity_review_keys(catalog, [pair])[(pair.left, pair.right)]
+    assert get_similarity_reviews(catalog, [pair]) == {pair_key: "same_scene"}
 
     save_similarity_review(catalog, pair, "false_positive")
     assert list(get_similarity_reviews(catalog, [pair]).values()) == ["false_positive"]

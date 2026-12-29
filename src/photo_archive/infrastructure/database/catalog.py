@@ -269,7 +269,8 @@ class InventoryCatalog:
             ).all()
             return [
                 {
-                    "volume_id": row.volume_id, "root_id": row.root_id, "relative_path": row.relative_path,\n                    "file_status": row.file_status,
+                    "volume_id": row.volume_id, "root_id": row.root_id, "relative_path": row.relative_path,
+                    "file_status": row.file_status,
                     "filename": row.filename, "extension": row.extension,
                     "media_kind": row.media_kind, "format_family": row.format_family,
                     "size_bytes": row.size_bytes, "mtime_ns": row.mtime_ns,

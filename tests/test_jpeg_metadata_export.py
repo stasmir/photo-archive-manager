@@ -9,7 +9,10 @@ import pytest
 from PIL import Image
 from sqlalchemy import select
 
-from photo_archive.application.metadata.service import MediaMetadataRecord
+from photo_archive.application.metadata.service import (
+    MediaCameraMetadataRecord,
+    MediaMetadataRecord,
+)
 from photo_archive.application.metadata_export import jpeg_writer
 from photo_archive.application.metadata_export.jpeg_writer import (
     execute_corrected_metadata_export,
@@ -102,6 +105,15 @@ def _catalog_with_corrected_photo(tmp_path: Path) -> tuple[InventoryCatalog, Pat
                 extracted_at=now,
             )
         )
+        session.add(
+            MediaCameraMetadataRecord(
+                media_file_id=media.id,
+                camera_make="NIKON CORPORATION",
+                camera_model="NIKON D300",
+                camera_serial_number="TEST-SERIAL",
+                extracted_at=now,
+            )
+        )
 
     apply_timestamp_correction(
         catalog,
@@ -112,6 +124,9 @@ def _catalog_with_corrected_photo(tmp_path: Path) -> tuple[InventoryCatalog, Pat
         start_number=1,
         end_number=1,
         offset_seconds=3600,
+        camera_make="NIKON CORPORATION",
+        camera_model="NIKON D300",
+        camera_serial_number="TEST-SERIAL",
     )
     return catalog, source, payload
 

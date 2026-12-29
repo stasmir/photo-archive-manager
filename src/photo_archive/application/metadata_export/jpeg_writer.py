@@ -33,6 +33,15 @@ _DATE_TAGS = (
 )
 
 
+def _has_symlink_component(path: Path, root: Path) -> bool:
+    current = root
+    for part in path.relative_to(root).parts:
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -142,21 +151,23 @@ def execute_corrected_metadata_export(
             try:
                 if source.suffix.lower() not in _SUPPORTED_SUFFIXES:
                     raise ValueError(f"Unsupported metadata export format: {source.suffix}")
-                if source.is_symlink() or not source.is_file():
-                    raise OSError("Source is no longer a regular, non-symlink file.")
+                if _has_symlink_component(source, plan.source_root) or not source.is_file():
+                    raise OSError("Source path is no longer a regular, non-symlink file.")
                 if _sha256(source) != expected_hash:
                     raise OSError("Source SHA-256 changed after export planning.")
                 if destination.exists() or destination.is_symlink():
                     raise FileExistsError(f"Refusing to overwrite destination: {destination}")
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                if destination.parent.is_symlink():
-                    raise OSError("Destination parent is a symlink.")
+                if _has_symlink_component(destination, plan.destination_root):
+                    raise OSError("Destination path contains a symlink.")
                 fd, name = tempfile.mkstemp(
                     prefix=f".{destination.name}.", suffix=".partial", dir=destination.parent
                 )
                 os.close(fd)
                 temporary = Path(name)
                 changed = _write_and_verify_jpeg(source, temporary, corrected)
+                if _sha256(source) != expected_hash:
+                    raise OSError("Source changed while the JPEG copy was being prepared.")
                 output_hash = _sha256(temporary)
                 _publish_without_overwrite(temporary, destination)
                 temporary.unlink()

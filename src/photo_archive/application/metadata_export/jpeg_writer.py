@@ -125,6 +125,7 @@ def execute_corrected_metadata_export(
                 entry.source_sha256,
                 entry.corrected_timestamp,
                 entry.destination_path,
+                entry.status,
             )
             for entry in entries
         }
@@ -141,8 +142,14 @@ def execute_corrected_metadata_export(
 
     published: list[Path] = []
     try:
+        current_relative_path: str | None = None
         for item in plan.items:
-            expected_hash, corrected, destination_text = journal_items[item.relative_path]
+            current_relative_path = item.relative_path
+            expected_hash, corrected, destination_text, journal_status = journal_items[item.relative_path]
+            if journal_status == "verified":
+                continue
+            if journal_status != "ready":
+                raise ValueError(f"Journal item is not ready: {item.relative_path}")
             source = item.source_path
             destination = Path(destination_text)
             temporary: Path | None = None
@@ -205,9 +212,9 @@ def execute_corrected_metadata_export(
             record = session.scalar(
                 select(MetadataExportFileRecord).where(
                     MetadataExportFileRecord.job_id == plan.job_id,
-                    MetadataExportFileRecord.status == "ready",
+                    MetadataExportFileRecord.relative_path == current_relative_path,
                 )
-            )
+            ) if current_relative_path is not None else None
             if record is not None:
                 record.status = "failed"
                 record.error = f"{type(exc).__name__}: {exc}"[:2000]

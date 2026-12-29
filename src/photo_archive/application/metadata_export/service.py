@@ -1,7 +1,7 @@
 """Dry-run planning and journalling for corrected-metadata exports.
 
-This module deliberately does not write image metadata or copy files. It establishes
-safe, inspectable export plans for the format-specific writer added in the next step.
+Format-specific writers and recovery live in sibling modules. Planning remains
+read-only with respect to source files and does not create destination directories.
 """
 
 from __future__ import annotations

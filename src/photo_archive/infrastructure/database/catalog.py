@@ -71,7 +71,7 @@ class MediaFileRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
-    root_id: Mapped[str] = mapped_column(ForeignKey("scan_roots.id"), index=True)
+    root_id: Mapped[str | None] = mapped_column(ForeignKey("scan_roots.id"), index=True, nullable=True)
     relative_path: Mapped[str] = mapped_column(String(4096))
     filename: Mapped[str] = mapped_column(String(1024))
     extension: Mapped[str] = mapped_column(String(32), index=True)
@@ -81,7 +81,7 @@ class MediaFileRecord(Base):
     mtime_ns: Mapped[int] = mapped_column(Integer)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_seen_job_id: Mapped[str] = mapped_column(String(36), index=True)
+    last_seen_job_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     file_status: Mapped[str] = mapped_column(String(16), default="present", index=True)
 
 

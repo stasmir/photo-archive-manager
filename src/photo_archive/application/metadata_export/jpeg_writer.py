@@ -52,8 +52,6 @@ def _sha256(path: Path) -> str:
 
 def _exif_timestamp(value: str) -> bytes:
     """Convert a naive ISO capture timestamp to EXIF wall-clock format."""
-    from datetime import datetime
-
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is not None:
         raise ValueError("Timezone-aware timestamps are not supported by this JPEG writer.")

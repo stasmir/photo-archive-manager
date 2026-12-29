@@ -28,7 +28,7 @@ from photo_archive.application.similarity.service import (
     get_similarity_reviews,
     hash_volume_for_similarity,
     save_similarity_review,
-    similarity_review_key,
+    similarity_review_keys,
 )
 from photo_archive.infrastructure.filesystem.volume_identity import (
     VolumeIdentityError,
@@ -311,9 +311,10 @@ if volumes:
             if not band:
                 continue
             with st.expander(f"{band_name} · {len(band):,} pairs", expanded=lower == 0):
+                pair_keys = similarity_review_keys(catalog, band)
                 review_map = get_similarity_reviews(catalog, band)
                 for pair in band:
-                    pair_key = similarity_review_key(catalog, pair)
+                    pair_key = pair_keys[(pair.left, pair.right)]
                     left_path, right_path = pair.left[1], pair.right[1]
                     st.markdown(f"**Distance {pair.distance}**")
                     st.caption(f"{left_path}  ↔  {right_path}")
@@ -333,9 +334,10 @@ if volumes:
                     st.divider()
 
         export_rows = []
+        pair_keys = similarity_review_keys(catalog, similar_pairs)
         review_map = get_similarity_reviews(catalog, similar_pairs)
         for pair in similar_pairs:
-            pair_key = similarity_review_key(catalog, pair)
+            pair_key = pair_keys[(pair.left, pair.right)]
             export_rows.append({
                 "distance": pair.distance,
                 "left_volume": pair.left[0], "left_path": pair.left[1],

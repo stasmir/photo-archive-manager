@@ -1,4 +1,4 @@
-""""Dry-run planning and verified, no-overwrite media copying."""
+"""Dry-run planning and verified, no-overwrite media copying."""
 
 from __future__ import annotations
 

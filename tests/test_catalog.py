@@ -1,7 +1,9 @@
 from pathlib import Path
 
+from sqlalchemy import select
+
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord, ScanRootRecord
 
 
 def test_scan_persists_and_rescan_updates_without_duplicate_rows(tmp_path: Path) -> None:
@@ -81,8 +83,6 @@ def test_two_roots_on_one_volume_keep_same_named_files_separate(tmp_path: Path) 
     run_inventory_scan(catalog, "volume-1", second)
 
     with catalog.session() as session:
-        from sqlalchemy import select
-        from photo_archive.infrastructure.database.catalog import MediaFileRecord
         rows = session.scalars(select(MediaFileRecord).order_by(MediaFileRecord.root_id)).all()
         assert len(rows) == 2
         assert rows[0].relative_path == rows[1].relative_path == "IMG_0001.JPG"
@@ -106,8 +106,6 @@ def test_completed_rescan_marks_deleted_and_renamed_files_missing_only_in_that_r
     run_inventory_scan(catalog, "volume-1", first)
 
     with catalog.session() as session:
-        from sqlalchemy import select
-        from photo_archive.infrastructure.database.catalog import MediaFileRecord
         first_rows = session.scalars(
             select(MediaFileRecord).where(MediaFileRecord.root_id == (
                 select(MediaFileRecord.root_id).where(MediaFileRecord.relative_path == "renamed-old.jpg").scalar_subquery()
@@ -152,7 +150,5 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkey
         service.run_inventory_scan(catalog, "volume-1", root)
 
     with catalog.session() as session:
-        from sqlalchemy import select
-        from photo_archive.infrastructure.database.catalog import MediaFileRecord
         row = session.scalar(select(MediaFileRecord))
         assert row is not None and row.file_status == "present"

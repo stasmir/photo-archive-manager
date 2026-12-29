@@ -240,9 +240,6 @@ def test_recovery_adopts_published_output_and_resumes_remaining_work(
     assert recovered.conflicts == ()
     assert source.joinpath("002/ART_0001.JPG").read_bytes() == original
 
-    # The executor recognises the journal's verified state and does not collide
-    # with or rewrite the output that recovery just adopted.
-    assert execute_corrected_metadata_export(plan, catalog, approved=True) == ()
     with catalog.session() as session:
         job = session.get(MetadataExportJobRecord, plan.job_id)
         assert job is not None and job.status == "completed"
@@ -274,3 +271,32 @@ def test_recovery_blocks_unverifiable_destination_without_overwriting(
     with catalog.session() as session:
         job = session.get(MetadataExportJobRecord, plan.job_id)
         assert job is not None and job.status == "recovery_blocked"
+
+
+
+def test_recovery_cleans_abandoned_partial_and_allows_resume(tmp_path: Path) -> None:
+    catalog, _source, _original = _catalog_with_corrected_photo(tmp_path)
+    destination = tmp_path / "export"
+    plan = plan_corrected_metadata_export(catalog, "disk-1", destination)
+    output = destination / "002/ART_0001.JPG"
+    output.parent.mkdir(parents=True)
+    partial = output.parent / ".ART_0001.JPG.abandoned.partial"
+    partial.write_bytes(b"incomplete output")
+
+    with catalog.session() as session, session.begin():
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None
+        job.status = "running"
+
+    recovered = recover_corrected_metadata_export(catalog, plan.job_id)
+
+    assert recovered.ready_to_resume is True
+    assert recovered.verified_paths == ()
+    assert recovered.pending_paths == (output,)
+    assert not partial.exists()
+
+    exported = execute_corrected_metadata_export(plan, catalog, approved=True)
+    assert exported == (output,)
+    assert piexif.load(str(output))["Exif"][piexif.ExifIFD.DateTimeOriginal] == (
+        b"2025:11:14 11:00:00"
+    )

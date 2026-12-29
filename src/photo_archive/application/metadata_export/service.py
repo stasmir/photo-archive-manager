@@ -176,6 +176,8 @@ def plan_corrected_metadata_export(
 
         if relative.is_absolute() or ".." in relative.parts:
             status, detail = "unsafe_path", "Catalogued path escapes the source root."
+        elif source.suffix.lower() not in {".jpg", ".jpeg"}:
+            status, detail = "unsupported_format", "Only JPEG metadata export is currently supported."
         elif row.file_status != "present":
             status, detail = "source_not_present", "Source is not marked present in the catalogue."
         elif row.hash_status != "hashed" or not row.sha256:

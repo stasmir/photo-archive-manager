@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import piexif
+from PIL import Image
 from sqlalchemy import select
 
 from photo_archive.application.metadata_export.service import (
@@ -58,13 +59,24 @@ def _exif_timestamp(value: str) -> bytes:
     return parsed.strftime("%Y:%m:%d %H:%M:%S").encode("ascii")
 
 
+def _image_content_fingerprint(path: Path) -> tuple[tuple[int, int], str, str]:
+    """Hash decoded pixel content, independent of EXIF container changes."""
+    with Image.open(path) as image:
+        image.load()
+        digest = hashlib.sha256(image.tobytes()).hexdigest()
+        return image.size, image.mode, digest
+
+
 def _write_and_verify_jpeg(source: Path, temporary: Path, corrected: str) -> tuple[str, ...]:
-    """Copy source to a temporary JPEG, update date tags, then reopen and verify."""
+    """Copy source, update capture-time tags, and verify image/EXIF preservation."""
     if source.suffix.lower() not in _SUPPORTED_SUFFIXES:
         raise ValueError(f"Unsupported metadata export format: {source.suffix or '(no extension)'}")
 
+    source_image_fingerprint = _image_content_fingerprint(source)
     shutil.copyfile(source, temporary)
     exif = piexif.load(str(temporary))
+    original_maker_note = exif["Exif"].get(piexif.ExifIFD.MakerNote)
+    original_subsecond = exif["Exif"].get(piexif.ExifIFD.SubSecTimeOriginal)
     corrected_bytes = _exif_timestamp(corrected)
     changed: list[str] = []
     for ifd_name, tag_id, display_name, required in _DATE_TAGS:
@@ -79,6 +91,13 @@ def _write_and_verify_jpeg(source: Path, temporary: Path, corrected: str) -> tup
     for ifd_name, tag_id, display_name, required in _DATE_TAGS:
         if display_name in changed and reopened[ifd_name].get(tag_id) != corrected_bytes:
             raise OSError(f"Read-back verification failed for {display_name}.")
+
+    if reopened["Exif"].get(piexif.ExifIFD.MakerNote) != original_maker_note:
+        raise OSError("MakerNote preservation verification failed.")
+    if reopened["Exif"].get(piexif.ExifIFD.SubSecTimeOriginal) != original_subsecond:
+        raise OSError("Subsecond timestamp preservation verification failed.")
+    if _image_content_fingerprint(temporary) != source_image_fingerprint:
+        raise OSError("JPEG decoded image content changed during metadata export.")
     return tuple(changed)
 
 

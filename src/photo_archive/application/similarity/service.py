@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-import hashlib
 import imagehash
-import json
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select
 

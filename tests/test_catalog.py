@@ -3,7 +3,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord, ScanRootRecord
+from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
 
 
 def test_scan_persists_and_rescan_updates_without_duplicate_rows(tmp_path: Path) -> None:

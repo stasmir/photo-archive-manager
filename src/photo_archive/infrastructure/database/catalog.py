@@ -117,6 +117,22 @@ class MediaPerceptualHashRecord(Base):
     hashed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SimilarityReviewRecord(Base):
+    """Human review label for a perceptual candidate pair."""
+
+    __tablename__ = "similarity_reviews"
+
+    pair_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    left_volume_id: Mapped[str] = mapped_column(String(128), index=True)
+    left_path: Mapped[str] = mapped_column(String(4096))
+    right_volume_id: Mapped[str] = mapped_column(String(128), index=True)
+    right_path: Mapped[str] = mapped_column(String(4096))
+    left_phash: Mapped[str] = mapped_column(String(16))
+    right_phash: Mapped[str] = mapped_column(String(16))
+    label: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class MigrationJobRecord(Base):
     """Durable record of a planned or executed migration."""
 

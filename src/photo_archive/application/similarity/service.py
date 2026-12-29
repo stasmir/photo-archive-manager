@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +16,7 @@ from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
     MediaPerceptualHashRecord,
+    SimilarityReviewRecord,
     VolumeRecord,
 )
 
@@ -215,3 +218,97 @@ def find_similar_images(
                 distance, (left[1], left[2]), (right[1], right[2])
             ))
     return sorted(results, key=lambda pair: (pair.distance, pair.left, pair.right))
+
+
+SIMILARITY_REVIEW_LABELS = {"same_scene", "different_scene", "false_positive"}
+
+
+def _review_pair_data(
+    catalog: InventoryCatalog, pair: SimilarImagePair
+) -> tuple[str, str, str]:
+    """Return a stable review key and the current pHashes for a candidate pair."""
+    return _review_data_for_pairs(catalog, [pair])[(pair.left, pair.right)]
+
+
+def _review_data_for_pairs(
+    catalog: InventoryCatalog, pairs: list[SimilarImagePair]
+) -> dict[tuple[tuple[str, str], tuple[str, str]], tuple[str, str, str]]:
+    """Load current hashes for all candidate files in one query."""
+    file_keys = {file_key for pair in pairs for file_key in (pair.left, pair.right)}
+    if not file_keys:
+        return {}
+    volume_ids = {key[0] for key in file_keys}
+    paths = {key[1] for key in file_keys}
+    with catalog.session() as session:
+        rows = session.execute(
+            select(MediaFileRecord.volume_id, MediaFileRecord.relative_path,
+                   MediaPerceptualHashRecord.phash)
+            .join(MediaPerceptualHashRecord,
+                  MediaPerceptualHashRecord.media_file_id == MediaFileRecord.id)
+            .where(
+                MediaFileRecord.volume_id.in_(volume_ids),
+                MediaFileRecord.relative_path.in_(paths),
+                MediaPerceptualHashRecord.status == "hashed",
+            )
+        ).all()
+    hashes = {(volume_id, path): value for volume_id, path, value in rows if value}
+    result = {}
+    for pair in pairs:
+        ordered = tuple(sorted((pair.left, pair.right)))
+        try:
+            left_hash, right_hash = hashes[ordered[0]], hashes[ordered[1]]
+        except KeyError as exc:
+            raise ValueError(
+                f"Current perceptual hash is unavailable for {exc.args[0][1]}"
+            ) from exc
+        payload = json.dumps(
+            [ordered[0], ordered[1], left_hash, right_hash], ensure_ascii=False
+        )
+        pair_key = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        result[(pair.left, pair.right)] = (pair_key, left_hash, right_hash)
+    return result
+
+
+def save_similarity_review(
+    catalog: InventoryCatalog, pair: SimilarImagePair, label: str
+) -> None:
+    """Save a human label tied to the current perceptual hashes of both files."""
+    if label not in SIMILARITY_REVIEW_LABELS:
+        raise ValueError(f"Unsupported similarity review label: {label}")
+    pair_key, left_hash, right_hash = _review_pair_data(catalog, pair)
+    ordered = sorted((pair.left, pair.right))
+    with catalog.session() as session, session.begin():
+        record = session.get(SimilarityReviewRecord, pair_key)
+        if record is None:
+            record = SimilarityReviewRecord(pair_key=pair_key)
+            session.add(record)
+        record.left_volume_id, record.left_path = ordered[0]
+        record.right_volume_id, record.right_path = ordered[1]
+        record.left_phash, record.right_phash = left_hash, right_hash
+        record.label = label
+        record.updated_at = datetime.now(UTC)
+
+
+def get_similarity_reviews(
+    catalog: InventoryCatalog, pairs: list[SimilarImagePair]
+) -> dict[str, str]:
+    """Return existing labels for the supplied candidates, keyed by current pair fingerprint."""
+    pair_data = _review_data_for_pairs(catalog, pairs)
+    keys = [values[0] for values in pair_data.values()]
+    if not keys:
+        return {}
+    with catalog.session() as session:
+        rows = session.scalars(
+            select(SimilarityReviewRecord).where(SimilarityReviewRecord.pair_key.in_(keys))
+        ).all()
+        return {row.pair_key: row.label for row in rows}
+
+
+def similarity_review_keys(
+    catalog: InventoryCatalog, pairs: list[SimilarImagePair]
+) -> dict[tuple[tuple[str, str], tuple[str, str]], str]:
+    """Return current pair fingerprints with one catalog query."""
+    return {
+        pair_key: values[0]
+        for pair_key, values in _review_data_for_pairs(catalog, pairs).items()
+    }

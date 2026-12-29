@@ -82,3 +82,46 @@ def test_indexed_search_prunes_most_random_comparisons() -> None:
     all_pairs = len(hashes) * (len(hashes) - 1) // 2
 
     assert candidate_count < all_pairs // 50
+
+def test_similarity_reviews_persist_and_follow_current_hashes(tmp_path: Path) -> None:
+    from photo_archive.application.similarity.service import (
+        get_similarity_reviews,
+        save_similarity_review,
+        similarity_review_keys,
+    )
+
+    root = tmp_path / "disk"
+    root.mkdir()
+    Image.new("RGB", (128, 96), "navy").save(root / "one.jpg")
+    Image.new("RGB", (128, 96), "navy").save(root / "two.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "disk-1", root)
+    hash_volume_for_similarity(catalog, "disk-1")
+    pairs = find_similar_images(catalog, "disk-1", max_distance=0)
+    pair = next(pair for pair in pairs if {pair.left[1], pair.right[1]} == {"one.jpg", "two.jpg"})
+
+    assert get_similarity_reviews(catalog, [pair]) == {}
+    save_similarity_review(catalog, pair, "same_scene")
+    pair_key = similarity_review_keys(catalog, [pair])[(pair.left, pair.right)]
+    assert get_similarity_reviews(catalog, [pair]) == {pair_key: "same_scene"}
+
+    save_similarity_review(catalog, pair, "false_positive")
+    assert list(get_similarity_reviews(catalog, [pair]).values()) == ["false_positive"]
+
+
+def test_similarity_review_rejects_unknown_label(tmp_path: Path) -> None:
+    import pytest
+
+    from photo_archive.application.similarity.service import save_similarity_review
+
+    root = tmp_path / "disk"
+    root.mkdir()
+    Image.new("RGB", (128, 96), "navy").save(root / "one.jpg")
+    Image.new("RGB", (128, 96), "navy").save(root / "two.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "disk-1", root)
+    hash_volume_for_similarity(catalog, "disk-1")
+    pair = find_similar_images(catalog, "disk-1", max_distance=0)[0]
+
+    with pytest.raises(ValueError, match="Unsupported similarity review label"):
+        save_similarity_review(catalog, pair, "duplicate")

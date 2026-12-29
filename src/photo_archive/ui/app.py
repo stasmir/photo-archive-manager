@@ -25,7 +25,10 @@ from photo_archive.application.timestamp_correction.service import corrected_tim
 from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.similarity.service import (
     find_similar_images,
+    get_similarity_reviews,
     hash_volume_for_similarity,
+    save_similarity_review,
+    similarity_review_keys,
 )
 from photo_archive.infrastructure.filesystem.volume_identity import (
     VolumeIdentityError,
@@ -307,14 +310,68 @@ if volumes:
     )
     if similar_pairs:
         st.write(f"Found {len(similar_pairs):,} candidate pairs.")
-        st.dataframe(
-            [
-                {"distance": pair.distance,
-                 "left_volume": pair.left[0], "left_path": pair.left[1],
-                 "right_volume": pair.right[0], "right_path": pair.right[1]}
-                for pair in similar_pairs
-            ],
-            use_container_width=True, hide_index=True,
+        band_names = [
+            (0, 2, "Very close (0–2)"),
+            (3, 6, "Close (3–6)"),
+            (7, 10, "Moderate (7–10)"),
+            (11, 64, "Distant (11+)"),
+        ]
+        for lower, upper, band_name in band_names:
+            band = [pair for pair in similar_pairs if lower <= pair.distance <= upper]
+            if not band:
+                continue
+            with st.expander(f"{band_name} · {len(band):,} pairs", expanded=lower == 0):
+                pair_keys = similarity_review_keys(catalog, band)
+                review_map = get_similarity_reviews(catalog, band)
+                for pair in band:
+                    pair_key = pair_keys[(pair.left, pair.right)]
+                    left_path, right_path = pair.left[1], pair.right[1]
+                    st.markdown(f"**Distance {pair.distance}**")
+                    st.caption(f"{left_path}  ↔  {right_path}")
+                    current = review_map.get(pair_key, "unreviewed")
+                    options = ["unreviewed", "same_scene", "different_scene", "false_positive"]
+                    selected_label = st.selectbox(
+                        "Review label",
+                        options,
+                        index=options.index(current),
+                        key=f"similarity_review_{pair_key}",
+                    )
+                    if st.button(
+                        "Save review",
+                        key=f"save_similarity_review_{pair_key}",
+                        disabled=selected_label == "unreviewed",
+                    ):
+                        try:
+                            save_similarity_review(catalog, pair, selected_label)
+                            st.success("Review saved.")
+                        except (OSError, ValueError, SQLAlchemyError) as exc:
+                            st.error(f"Review could not be saved: {type(exc).__name__}: {exc}")
+                    st.divider()
+
+        export_rows = []
+        pair_keys = similarity_review_keys(catalog, similar_pairs)
+        review_map = get_similarity_reviews(catalog, similar_pairs)
+        for pair in similar_pairs:
+            pair_key = pair_keys[(pair.left, pair.right)]
+            export_rows.append(
+                {
+                    "distance": pair.distance,
+                    "left_volume": pair.left[0],
+                    "left_path": pair.left[1],
+                    "right_volume": pair.right[0],
+                    "right_path": pair.right[1],
+                    "review_label": review_map.get(pair_key, "unreviewed"),
+                }
+            )
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=list(export_rows[0]))
+        writer.writeheader()
+        writer.writerows(export_rows)
+        st.download_button(
+            "Export similarity candidates and reviews (CSV)",
+            data=output.getvalue().encode("utf-8-sig"),
+            file_name=f"similarity-reviews-{selected_id}.csv",
+            mime="text/csv",
         )
     else:
         st.caption("No similar-image candidates recorded at this threshold.")

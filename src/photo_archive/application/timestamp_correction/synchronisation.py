@@ -4,6 +4,8 @@ This module performs pure calculations only. It never infers that two photos
 show the same moment and never changes catalogue or source-file timestamps.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
 from statistics import median

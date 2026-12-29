@@ -4,8 +4,6 @@ This module performs pure calculations only. It never infers that two photos
 show the same moment and never changes catalogue or source-file timestamps.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import datetime
 from statistics import median
@@ -79,7 +77,7 @@ def analyse_timestamp_sync_anchors(
     )
     spread = max(offsets) - min(offsets)
     # Use the median so one inconsistent pair cannot pull the proposed value.
-    proposed = int(round(centre))
+    proposed = round(centre)
     consistent = not outliers and spread <= tolerance_seconds
 
     return TimestampSyncResult(

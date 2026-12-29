@@ -282,8 +282,12 @@ if volumes:
         if history:
             st.caption("Recent migration history")
             st.dataframe(
-                [{"job_id": job.id, "status": job.status, "destination": job.destination_root, "updated_at": job.updated_at, "error": job.error_summary or ""} for job in h    st.subheader("Visually similar images")
-    st.caption("Candidate pairs only. Human labels are saved locally and tied to the current perceptual hashes.")
+                [{"job_id": job.id, "status": job.status, "destination": job.destination_root, "updated_at": job.updated_at, "error": job.error_summary or ""} for job in history],
+                use_container_width=True, hide_index=True,
+            )
+
+    st.subheader("Visually similar images")
+    st.caption("Candidate pairs only. Review the original files before drawing conclusions.")
     similarity_threshold = st.slider(
         "Maximum pHash distance (lower means more similar)",
         min_value=0, max_value=20, value=6,
@@ -301,11 +305,17 @@ if volumes:
         except (OSError, ValueError, SQLAlchemyError) as exc:
             st.error(f"Similarity analysis did not complete: {type(exc).__name__}: {exc}")
 
-    similar_pairs = find_similar_images(catalog, selected_id, max_distance=similarity_threshold)
+    similar_pairs = find_similar_images(
+        catalog, selected_id, max_distance=similarity_threshold
+    )
     if similar_pairs:
         st.write(f"Found {len(similar_pairs):,} candidate pairs.")
-        band_names = [(0, 2, "Very close (0–2)"), (3, 6, "Close (3–6)"),
-                      (7, 10, "Moderate (7–10)"), (11, 64, "Distant (11+)")]
+        band_names = [
+            (0, 2, "Very close (0–2)"),
+            (3, 6, "Close (3–6)"),
+            (7, 10, "Moderate (7–10)"),
+            (11, 64, "Distant (11+)"),
+        ]
         for lower, upper, band_name in band_names:
             band = [pair for pair in similar_pairs if lower <= pair.distance <= upper]
             if not band:
@@ -321,11 +331,16 @@ if volumes:
                     current = review_map.get(pair_key, "unreviewed")
                     options = ["unreviewed", "same_scene", "different_scene", "false_positive"]
                     selected_label = st.selectbox(
-                        "Review label", options, index=options.index(current),
+                        "Review label",
+                        options,
+                        index=options.index(current),
                         key=f"similarity_review_{pair_key}",
                     )
-                    if st.button("Save review", key=f"save_similarity_review_{pair_key}",
-                                 disabled=selected_label == "unreviewed"):
+                    if st.button(
+                        "Save review",
+                        key=f"save_similarity_review_{pair_key}",
+                        disabled=selected_label == "unreviewed",
+                    ):
                         try:
                             save_similarity_review(catalog, pair, selected_label)
                             st.success("Review saved.")
@@ -338,12 +353,16 @@ if volumes:
         review_map = get_similarity_reviews(catalog, similar_pairs)
         for pair in similar_pairs:
             pair_key = pair_keys[(pair.left, pair.right)]
-            export_rows.append({
-                "distance": pair.distance,
-                "left_volume": pair.left[0], "left_path": pair.left[1],
-                "right_volume": pair.right[0], "right_path": pair.right[1],
-                "review_label": review_map.get(pair_key, "unreviewed"),
-            })
+            export_rows.append(
+                {
+                    "distance": pair.distance,
+                    "left_volume": pair.left[0],
+                    "left_path": pair.left[1],
+                    "right_volume": pair.right[0],
+                    "right_path": pair.right[1],
+                    "review_label": review_map.get(pair_key, "unreviewed"),
+                }
+            )
         output = io.StringIO()
         writer = csv.DictWriter(output, fieldnames=list(export_rows[0]))
         writer.writeheader()
@@ -355,9 +374,6 @@ if volumes:
             mime="text/csv",
         )
     else:
-        st.caption("No similar-image candidates recorded at this threshold.")
-
-se:
         st.caption("No similar-image candidates recorded at this threshold.")
 
     st.subheader("Media integrity verification")

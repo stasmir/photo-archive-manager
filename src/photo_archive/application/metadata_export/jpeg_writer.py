@@ -186,9 +186,10 @@ def execute_corrected_metadata_export(
                     record.status = "verified"
                     record.output_sha256 = output_hash
                     record.metadata_tags_changed = ", ".join(changed)
-                    record.verification_result = "EXIF read-back and output SHA-256 verified"
-                    record.writer_name = _WRITER_NAME
-                    record.writer_version = _WRITER_VERSION
+                    record.verification_result = (
+                        f"{_WRITER_NAME} {_WRITER_VERSION}; EXIF read-back and "
+                        "output SHA-256 verified"
+                    )
                     record.updated_at = datetime.now(UTC)
                     record.error = None
             finally:

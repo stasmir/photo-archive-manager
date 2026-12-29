@@ -27,7 +27,7 @@ jobs:
           cache: pip
       - name: Install development tools
         run: |
-          python -m pip install --upgrade pip pytest pytest-cov ruff mypy sqlalchemy streamlit exifread pillow imagehash rawpy
+          python -m pip install --upgrade pip pytest pytest-cov ruff mypy sqlalchemy streamlit exifread pillow imagehash rawpy piexif
           python -m pip install --no-deps -e .
       - name: Ruff
         run: ruff check .

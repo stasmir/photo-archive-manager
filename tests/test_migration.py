@@ -108,6 +108,20 @@ def test_bad_destination_readback_is_rejected_and_removed(
     assert not (destination / "2024/photo.jpg").exists()
 
 
+def test_publish_does_not_remove_destination_created_by_another_process(
+    tmp_path: Path,
+) -> None:
+    temporary = tmp_path / "temporary.partial"
+    destination = tmp_path / "destination.jpg"
+    temporary.write_bytes(b"new photo")
+    destination.write_bytes(b"existing file")
+
+    with pytest.raises(FileExistsError):
+        migration_service._publish_without_overwrite(temporary, destination)
+
+    assert destination.read_bytes() == b"existing file"
+
+
 def test_existing_destination_is_never_overwritten(tmp_path: Path) -> None:
     catalog, _ = _catalog_with_file(tmp_path)
     destination = tmp_path / "destination"

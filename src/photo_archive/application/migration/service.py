@@ -214,16 +214,18 @@ def _copy_and_hash(source: Path, temporary: Path) -> tuple[str, int]:
 
 def _publish_without_overwrite(temporary: Path, destination: Path) -> None:
     """Create the final file exclusively, without relying on filesystem hard links."""
+    created_destination = False
     try:
-        with temporary.open("rb") as input_file, destination.open("xb") as output_file:
-            shutil.copyfileobj(input_file, output_file, _CHUNK_SIZE)
-            output_file.flush()
-            os.fsync(output_file.fileno())
+        with temporary.open("rb") as input_file:
+            with destination.open("xb") as output_file:
+                # Only clean up the path if this call successfully created it.
+                created_destination = True
+                shutil.copyfileobj(input_file, output_file, _CHUNK_SIZE)
+                output_file.flush()
+                os.fsync(output_file.fileno())
     except OSError:
-        # The destination was created exclusively by this operation. Remove a
-        # partial copy on ordinary errors; a pre-existing destination is untouched.
-        if destination.exists():
-            destination.unlink()
+        if created_destination:
+            destination.unlink(missing_ok=True)
         raise
 
 

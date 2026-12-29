@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from statistics import median
 
-
 DEFAULT_ANCHOR_TOLERANCE_SECONDS = 2
 
 

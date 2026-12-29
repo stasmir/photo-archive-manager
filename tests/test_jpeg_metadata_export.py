@@ -160,8 +160,8 @@ def test_jpeg_export_requires_approval_and_verifies_copy(tmp_path: Path) -> None
         assert job is not None and job.status == "completed"
         assert record is not None and record.status == "verified"
         assert record.output_sha256 == hashlib.sha256(output.read_bytes()).hexdigest()
-        assert record.writer_name == "piexif"
         assert record.verification_result is not None
+        assert "piexif" in record.verification_result
 
 
 def test_jpeg_export_never_overwrites_destination(tmp_path: Path) -> None:

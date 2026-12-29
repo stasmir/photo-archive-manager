@@ -59,8 +59,6 @@ class MetadataExportFileRecord(Base):
     output_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     metadata_tags_changed: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     verification_result: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-    writer_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    writer_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 

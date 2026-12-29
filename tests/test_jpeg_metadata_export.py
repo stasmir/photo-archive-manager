@@ -15,7 +15,11 @@ from photo_archive.application.metadata.service import (
 )
 from photo_archive.application.metadata_export import jpeg_writer
 from photo_archive.application.metadata_export.jpeg_writer import (
+    _write_and_verify_jpeg,
     execute_corrected_metadata_export,
+)
+from photo_archive.application.metadata_export.recovery import (
+    recover_corrected_metadata_export,
 )
 from photo_archive.application.metadata_export.service import (
     MetadataExportFileRecord,
@@ -201,3 +205,72 @@ def test_jpeg_export_verification_failure_does_not_publish(
     with pytest.raises(OSError, match="verification failed"):
         execute_corrected_metadata_export(plan, catalog, approved=True)
     assert not (tmp_path / "export/002/ART_0001.JPG").exists()
+
+
+
+def test_recovery_adopts_published_output_and_resumes_remaining_work(
+    tmp_path: Path,
+) -> None:
+    catalog, source, original = _catalog_with_corrected_photo(tmp_path)
+    destination = tmp_path / "export"
+    plan = plan_corrected_metadata_export(catalog, "disk-1", destination)
+    output = destination / "002/ART_0001.JPG"
+    output.parent.mkdir(parents=True)
+    _write_and_verify_jpeg(
+        source / "002/ART_0001.JPG",
+        output,
+        "2025-11-14T11:00:00",
+    )
+
+    with catalog.session() as session, session.begin():
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        record = session.scalar(
+            select(MetadataExportFileRecord).where(
+                MetadataExportFileRecord.job_id == plan.job_id
+            )
+        )
+        assert job is not None and record is not None
+        job.status = "running"
+
+    recovered = recover_corrected_metadata_export(catalog, plan.job_id)
+
+    assert recovered.ready_to_resume is False
+    assert recovered.verified_paths == (output,)
+    assert recovered.pending_paths == ()
+    assert recovered.conflicts == ()
+    assert source.joinpath("002/ART_0001.JPG").read_bytes() == original
+
+    # The executor recognises the journal's verified state and does not collide
+    # with or rewrite the output that recovery just adopted.
+    assert execute_corrected_metadata_export(plan, catalog, approved=True) == ()
+    with catalog.session() as session:
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None and job.status == "completed"
+    assert piexif.load(str(output))["Exif"][piexif.ExifIFD.DateTimeOriginal] == (
+        b"2025:11:14 11:00:00"
+    )
+
+
+def test_recovery_blocks_unverifiable_destination_without_overwriting(
+    tmp_path: Path,
+) -> None:
+    catalog, _source, _original = _catalog_with_corrected_photo(tmp_path)
+    destination = tmp_path / "export"
+    plan = plan_corrected_metadata_export(catalog, "disk-1", destination)
+    output = destination / "002/ART_0001.JPG"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"someone else's file")
+
+    with catalog.session() as session, session.begin():
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None
+        job.status = "running"
+
+    recovered = recover_corrected_metadata_export(catalog, plan.job_id)
+
+    assert recovered.ready_to_resume is False
+    assert recovered.conflicts == ("002/ART_0001.JPG",)
+    assert output.read_bytes() == b"someone else's file"
+    with catalog.session() as session:
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None and job.status == "recovery_blocked"

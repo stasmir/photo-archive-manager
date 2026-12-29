@@ -44,7 +44,6 @@ class ScanRootRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
     root_path: Mapped[str] = mapped_column(String(2048))
-    root_id: Mapped[str] = mapped_column(ForeignKey("scan_roots.id"), index=True)
     status: Mapped[str] = mapped_column(String(16), default="unknown")
     last_completed_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -55,6 +54,7 @@ class ScanJobRecord(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
     root_path: Mapped[str] = mapped_column(String(2048))
+    root_id: Mapped[str] = mapped_column(ForeignKey("scan_roots.id"), index=True)
     status: Mapped[str] = mapped_column(String(16), default="running")
     files_seen: Mapped[int] = mapped_column(Integer, default=0)
     files_processed: Mapped[int] = mapped_column(Integer, default=0)

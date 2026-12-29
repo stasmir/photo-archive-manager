@@ -1,0 +1,214 @@
+"""Collision-safe JPEG export with EXIF write-back verification."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+import piexif
+from sqlalchemy import select
+
+from photo_archive.application.metadata_export.service import (
+    MetadataExportFileRecord,
+    MetadataExportJobRecord,
+    MetadataExportPlan,
+)
+from photo_archive.infrastructure.database.catalog import InventoryCatalog
+
+_CHUNK_SIZE = 8 * 1024 * 1024
+_SUPPORTED_SUFFIXES = {".jpg", ".jpeg"}
+_WRITER_NAME = "piexif"
+_WRITER_VERSION = piexif.VERSION
+# Explicit policy: update DateTimeOriginal, and update DateTimeDigitized /
+# Image DateTime only when those tags already exist. Never alter GPS, MakerNotes,
+# orientation, thumbnails, or unrelated metadata intentionally.
+_DATE_TAGS = (
+    ("Exif", piexif.ExifIFD.DateTimeOriginal, "EXIF DateTimeOriginal", True),
+    ("Exif", piexif.ExifIFD.DateTimeDigitized, "EXIF DateTimeDigitized", False),
+    ("0th", piexif.ImageIFD.DateTime, "Image DateTime", False),
+)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while chunk := stream.read(_CHUNK_SIZE):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _exif_timestamp(value: str) -> bytes:
+    """Convert a naive ISO capture timestamp to EXIF wall-clock format."""
+    from datetime import datetime
+
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is not None:
+        raise ValueError("Timezone-aware timestamps are not supported by this JPEG writer.")
+    return parsed.strftime("%Y:%m:%d %H:%M:%S").encode("ascii")
+
+
+def _write_and_verify_jpeg(source: Path, temporary: Path, corrected: str) -> tuple[str, ...]:
+    """Copy source to a temporary JPEG, update date tags, then reopen and verify."""
+    if source.suffix.lower() not in _SUPPORTED_SUFFIXES:
+        raise ValueError(f"Unsupported metadata export format: {source.suffix or '(no extension)'}")
+
+    shutil.copyfile(source, temporary)
+    exif = piexif.load(str(temporary))
+    corrected_bytes = _exif_timestamp(corrected)
+    changed: list[str] = []
+    for ifd_name, tag_id, display_name, required in _DATE_TAGS:
+        if required or tag_id in exif[ifd_name]:
+            exif[ifd_name][tag_id] = corrected_bytes
+            changed.append(display_name)
+
+    encoded = piexif.dump(exif)
+    piexif.insert(encoded, str(temporary))
+
+    reopened = piexif.load(str(temporary))
+    for ifd_name, tag_id, display_name, required in _DATE_TAGS:
+        if display_name in changed and reopened[ifd_name].get(tag_id) != corrected_bytes:
+            raise OSError(f"Read-back verification failed for {display_name}.")
+    return tuple(changed)
+
+
+def _publish_without_overwrite(temporary: Path, destination: Path) -> None:
+    """Publish bytes using exclusive creation; never replace an existing file."""
+    created = False
+    try:
+        with temporary.open("rb") as input_file, destination.open("xb") as output_file:
+            created = True
+            shutil.copyfileobj(input_file, output_file, _CHUNK_SIZE)
+            output_file.flush()
+            os.fsync(output_file.fileno())
+    except OSError:
+        if created:
+            destination.unlink(missing_ok=True)
+        raise
+
+
+def execute_corrected_metadata_export(
+    plan: MetadataExportPlan,
+    catalog: InventoryCatalog,
+    *,
+    approved: bool = False,
+) -> tuple[Path, ...]:
+    """Export verified JPEG copies after explicit approval; never modify sources."""
+    if not approved:
+        raise PermissionError("Metadata export requires explicit approval (approved=True).")
+    if not plan.ready:
+        raise ValueError("Export plan is blocked; resolve every issue and plan again.")
+    if not plan.source_root.is_dir():
+        raise FileNotFoundError(f"Source volume is not mounted: {plan.source_root}")
+
+    with catalog.session() as session:
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        if job is None or job.status != "planned":
+            raise ValueError("Export journal is missing or is not in planned state.")
+        entries = session.scalars(
+            select(MetadataExportFileRecord)
+            .where(MetadataExportFileRecord.job_id == plan.job_id)
+            .order_by(MetadataExportFileRecord.relative_path)
+        ).all()
+        journal_items = {
+            entry.relative_path: (
+                entry.source_sha256,
+                entry.corrected_timestamp,
+                entry.destination_path,
+            )
+            for entry in entries
+        }
+
+    if len(journal_items) != len(plan.items):
+        raise ValueError("Export journal does not match the supplied plan.")
+
+    now = datetime.now(UTC)
+    with catalog.session() as session, session.begin():
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None
+        job.status = "running"
+        job.updated_at = now
+
+    published: list[Path] = []
+    try:
+        for item in plan.items:
+            expected_hash, corrected, destination_text = journal_items[item.relative_path]
+            source = item.source_path
+            destination = Path(destination_text)
+            temporary: Path | None = None
+            try:
+                if source.suffix.lower() not in _SUPPORTED_SUFFIXES:
+                    raise ValueError(f"Unsupported metadata export format: {source.suffix}")
+                if source.is_symlink() or not source.is_file():
+                    raise OSError("Source is no longer a regular, non-symlink file.")
+                if _sha256(source) != expected_hash:
+                    raise OSError("Source SHA-256 changed after export planning.")
+                if destination.exists() or destination.is_symlink():
+                    raise FileExistsError(f"Refusing to overwrite destination: {destination}")
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if destination.parent.is_symlink():
+                    raise OSError("Destination parent is a symlink.")
+                fd, name = tempfile.mkstemp(
+                    prefix=f".{destination.name}.", suffix=".partial", dir=destination.parent
+                )
+                os.close(fd)
+                temporary = Path(name)
+                changed = _write_and_verify_jpeg(source, temporary, corrected)
+                output_hash = _sha256(temporary)
+                _publish_without_overwrite(temporary, destination)
+                temporary.unlink()
+                temporary = None
+                if _sha256(destination) != output_hash:
+                    destination.unlink(missing_ok=True)
+                    raise OSError("Published JPEG failed output SHA-256 read-back verification.")
+
+                published.append(destination)
+                with catalog.session() as session, session.begin():
+                    record = session.scalar(
+                        select(MetadataExportFileRecord).where(
+                            MetadataExportFileRecord.job_id == plan.job_id,
+                            MetadataExportFileRecord.relative_path == item.relative_path,
+                        )
+                    )
+                    assert record is not None
+                    record.status = "verified"
+                    record.output_sha256 = output_hash
+                    record.metadata_tags_changed = ", ".join(changed)
+                    record.verification_result = "EXIF read-back and output SHA-256 verified"
+                    record.writer_name = _WRITER_NAME
+                    record.writer_version = _WRITER_VERSION
+                    record.updated_at = datetime.now(UTC)
+                    record.error = None
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+    except Exception as exc:
+        with catalog.session() as session, session.begin():
+            job = session.get(MetadataExportJobRecord, plan.job_id)
+            if job is not None:
+                job.status = "failed"
+                job.updated_at = datetime.now(UTC)
+                job.error_summary = f"{type(exc).__name__}: {exc}"[:2000]
+            record = session.scalar(
+                select(MetadataExportFileRecord).where(
+                    MetadataExportFileRecord.job_id == plan.job_id,
+                    MetadataExportFileRecord.status == "ready",
+                )
+            )
+            if record is not None:
+                record.status = "failed"
+                record.error = f"{type(exc).__name__}: {exc}"[:2000]
+                record.updated_at = datetime.now(UTC)
+        raise
+
+    with catalog.session() as session, session.begin():
+        job = session.get(MetadataExportJobRecord, plan.job_id)
+        assert job is not None
+        job.status = "completed"
+        job.updated_at = datetime.now(UTC)
+        job.completed_at = job.updated_at
+        job.error_summary = None
+    return tuple(published)

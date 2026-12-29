@@ -35,12 +35,26 @@ class VolumeRecord(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ScanRootRecord(Base):
+    """A selected directory is an independent inventory scope within a volume."""
+
+    __tablename__ = "scan_roots"
+    __table_args__ = (UniqueConstraint("volume_id", "root_path", name="uq_scan_root_volume_path"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
+    root_path: Mapped[str] = mapped_column(String(2048))
+    status: Mapped[str] = mapped_column(String(16), default="unknown")
+    last_completed_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class ScanJobRecord(Base):
     __tablename__ = "scan_jobs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
     root_path: Mapped[str] = mapped_column(String(2048))
+    root_id: Mapped[str] = mapped_column(ForeignKey("scan_roots.id"), index=True)
     status: Mapped[str] = mapped_column(String(16), default="running")
     files_seen: Mapped[int] = mapped_column(Integer, default=0)
     files_processed: Mapped[int] = mapped_column(Integer, default=0)
@@ -53,10 +67,11 @@ class ScanJobRecord(Base):
 
 class MediaFileRecord(Base):
     __tablename__ = "media_files"
-    __table_args__ = (UniqueConstraint("volume_id", "relative_path", name="uq_media_volume_path"),)
+    __table_args__ = (UniqueConstraint("root_id", "relative_path", name="uq_media_root_path"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
+    root_id: Mapped[str | None] = mapped_column(ForeignKey("scan_roots.id"), index=True, nullable=True)
     relative_path: Mapped[str] = mapped_column(String(4096))
     filename: Mapped[str] = mapped_column(String(1024))
     extension: Mapped[str] = mapped_column(String(32), index=True)
@@ -66,6 +81,8 @@ class MediaFileRecord(Base):
     mtime_ns: Mapped[int] = mapped_column(Integer)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_job_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    file_status: Mapped[str] = mapped_column(String(16), default="present", index=True)
 
 
 class MediaHashRecord(Base):
@@ -163,29 +180,28 @@ class InventoryCatalog:
                 volume.last_seen_at = now
 
     def start_or_resume_job(self, volume_id: str, root_path: Path) -> ScanJobRecord:
+        """Start a fresh complete pass for one root; partial checkpoints cannot reconcile absence."""
         now = datetime.now(UTC)
+        canonical_root = str(root_path.expanduser().resolve(strict=True))
         with self._sessions.begin() as session:
-            job = session.scalar(
-                select(ScanJobRecord)
-                .where(
-                    ScanJobRecord.volume_id == volume_id,
-                    ScanJobRecord.root_path == str(root_path),
-                    ScanJobRecord.status.in_(["running", "paused", "failed"]),
+            root = session.scalar(
+                select(ScanRootRecord).where(
+                    ScanRootRecord.volume_id == volume_id,
+                    ScanRootRecord.root_path == canonical_root,
                 )
-                .order_by(ScanJobRecord.updated_at.desc())
-                .limit(1)
             )
-            if job is None:
-                job = ScanJobRecord(
-                    volume_id=volume_id, root_path=str(root_path), status="running",
-                    started_at=now, updated_at=now,
-                )
-                session.add(job)
+            if root is None:
+                root = ScanRootRecord(volume_id=volume_id, root_path=canonical_root, status="online")
+                session.add(root)
                 session.flush()
             else:
-                job.status = "running"
-                job.updated_at = now
-                job.error_summary = None
+                root.status = "online"
+            job = ScanJobRecord(
+                volume_id=volume_id, root_id=root.id, root_path=canonical_root,
+                status="running", files_seen=0, files_processed=0,
+                last_checkpoint=None, started_at=now, updated_at=now,
+            )
+            session.add(job)
             session.flush()
             session.expunge(job)
             return job
@@ -199,7 +215,7 @@ class InventoryCatalog:
             relative_path = candidate.relative_path.as_posix()
             record = session.scalar(
                 select(MediaFileRecord).where(
-                    MediaFileRecord.volume_id == candidate.volume_id,
+                    MediaFileRecord.root_id == job.root_id,
                     MediaFileRecord.relative_path == relative_path,
                 )
             )
@@ -207,12 +223,12 @@ class InventoryCatalog:
                 "filename": candidate.filename, "extension": candidate.extension,
                 "media_kind": candidate.media_kind, "format_family": candidate.format_family,
                 "size_bytes": candidate.size_bytes, "mtime_ns": candidate.mtime_ns,
-                "last_scanned_at": now,
+                "last_scanned_at": now, "last_seen_job_id": job_id, "file_status": "present",
             }
             if record is None:
                 record = MediaFileRecord(
-                    volume_id=candidate.volume_id, relative_path=relative_path,
-                    first_seen_at=now, **values,
+                    volume_id=candidate.volume_id, root_id=job.root_id,
+                    relative_path=relative_path, first_seen_at=now, **values,
                 )
                 session.add(record)
             else:
@@ -229,20 +245,32 @@ class InventoryCatalog:
             job = session.get(ScanJobRecord, job_id)
             if job is None:
                 raise ValueError(f"Unknown scan job: {job_id}")
+            root = session.get(ScanRootRecord, job.root_id)
             job.status = "failed" if error else "completed"
             job.error_summary = error
             job.updated_at = now
             job.completed_at = now if error is None else None
+            if root is not None:
+                if error is None:
+                    session.query(MediaFileRecord).filter(
+                        MediaFileRecord.root_id == job.root_id,
+                        MediaFileRecord.last_seen_job_id != job_id,
+                    ).update({"file_status": "missing"}, synchronize_session=False)
+                    root.status = "online"
+                    root.last_completed_scan_at = now
+                else:
+                    root.status = "scan_failed"
 
     def export_rows(self, volume_id: str) -> list[dict[str, object]]:
         with self._sessions() as session:
             records = session.scalars(
-                select(MediaFileRecord).where(MediaFileRecord.volume_id == volume_id)
+                select(MediaFileRecord).where(MediaFileRecord.volume_id == volume_id, MediaFileRecord.file_status == "present")
                 .order_by(MediaFileRecord.relative_path)
             ).all()
             return [
                 {
-                    "volume_id": row.volume_id, "relative_path": row.relative_path,
+                    "volume_id": row.volume_id, "root_id": row.root_id, "relative_path": row.relative_path,
+                    "file_status": row.file_status,
                     "filename": row.filename, "extension": row.extension,
                     "media_kind": row.media_kind, "format_family": row.format_family,
                     "size_bytes": row.size_bytes, "mtime_ns": row.mtime_ns,

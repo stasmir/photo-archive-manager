@@ -1,7 +1,9 @@
 from pathlib import Path
 
+from sqlalchemy import select
+
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
 
 
 def test_scan_persists_and_rescan_updates_without_duplicate_rows(tmp_path: Path) -> None:
@@ -66,3 +68,87 @@ def test_incomplete_scan_is_recorded_as_failed(
         assert job.status == "failed"
         assert job.completed_at is None
         assert "ScanIncompleteError" in (job.error_summary or "")
+
+
+def test_two_roots_on_one_volume_keep_same_named_files_separate(tmp_path: Path) -> None:
+    first = tmp_path / "disk" / "first"
+    second = tmp_path / "disk" / "second"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    (first / "IMG_0001.JPG").write_bytes(b"first image")
+    (second / "IMG_0001.JPG").write_bytes(b"second image")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+
+    run_inventory_scan(catalog, "volume-1", first)
+    run_inventory_scan(catalog, "volume-1", second)
+
+    with catalog.session() as session:
+        rows = session.scalars(select(MediaFileRecord).order_by(MediaFileRecord.root_id)).all()
+        assert len(rows) == 2
+        assert rows[0].relative_path == rows[1].relative_path == "IMG_0001.JPG"
+        assert rows[0].root_id != rows[1].root_id
+
+
+def test_completed_rescan_marks_deleted_and_renamed_files_missing_only_in_that_root(tmp_path: Path) -> None:
+    first = tmp_path / "disk" / "first"
+    second = tmp_path / "disk" / "second"
+    first.mkdir(parents=True)
+    second.mkdir(parents=True)
+    (first / "deleted.jpg").write_bytes(b"delete")
+    (first / "renamed-old.jpg").write_bytes(b"rename")
+    (second / "deleted.jpg").write_bytes(b"keep")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+
+    run_inventory_scan(catalog, "volume-1", first)
+    run_inventory_scan(catalog, "volume-1", second)
+    (first / "deleted.jpg").unlink()
+    (first / "renamed-old.jpg").rename(first / "renamed-new.jpg")
+    run_inventory_scan(catalog, "volume-1", first)
+
+    with catalog.session() as session:
+        first_rows = session.scalars(
+            select(MediaFileRecord).where(MediaFileRecord.root_id == (
+                select(MediaFileRecord.root_id).where(MediaFileRecord.relative_path == "renamed-old.jpg").scalar_subquery()
+            ))
+        ).all()
+        statuses = {row.relative_path: row.file_status for row in first_rows}
+        assert statuses == {
+            "deleted.jpg": "missing",
+            "renamed-old.jpg": "missing",
+            "renamed-new.jpg": "present",
+        }
+        second_row = session.scalar(
+            select(MediaFileRecord).where(
+                MediaFileRecord.relative_path == "deleted.jpg",
+                MediaFileRecord.root_id != first_rows[0].root_id,
+            )
+        )
+        assert second_row is not None
+        assert second_row.file_status == "present"
+
+
+def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkeypatch) -> None:
+    from photo_archive.application.scan import service
+    from photo_archive.infrastructure.filesystem.scanner import ScanIncompleteError
+
+    root = tmp_path / "disk"
+    root.mkdir()
+    photo = root / "photo.jpg"
+    photo.write_bytes(b"keep")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "volume-1", root)
+    photo.unlink()
+
+    class FailingScanner:
+        def scan(self, *args, **kwargs):
+            raise ScanIncompleteError("permission denied")
+            yield
+
+    monkeypatch.setattr(service, "ReadOnlyFilesystemScanner", FailingScanner)
+    import pytest
+    with pytest.raises(ScanIncompleteError):
+        service.run_inventory_scan(catalog, "volume-1", root)
+
+    with catalog.session() as session:
+        row = session.scalar(select(MediaFileRecord))
+        assert row is not None and row.file_status == "present"

@@ -27,7 +27,7 @@ def run_inventory_scan(
     job = catalog.start_or_resume_job(volume_id, root)
     try:
         scanner = ReadOnlyFilesystemScanner()
-        for candidate in scanner.scan(volume_id, root, checkpoint=job.last_checkpoint):
+        for candidate in scanner.scan(volume_id, root):
             catalog.save_candidate(job.id, candidate)
         catalog.finish_job(job.id)
     except Exception as exc:

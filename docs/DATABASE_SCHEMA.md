@@ -8,15 +8,15 @@ Implement with SQLAlchemy and Alembic. This is the logical model; exact columns 
 `id`, `volume_uuid` (nullable/indexed), `volume_name`, `filesystem`, `capacity_bytes`, `mount_path_last_seen`, `status` (online/offline/unknown), `first_seen_at`, `last_seen_at`.
 
 ### scan_roots
-`id`, `volume_id`, `relative_root`, `enabled`, `last_completed_scan_at`.
+`id`, `volume_id`, `root_path` (canonical selected path), `status`, `last_completed_scan_at`. A root is a separate inventory scope; the same relative filename in two roots is two distinct media records. Unique constraint: `(volume_id, root_path)`.
 
 ### scan_jobs
-`id`, `volume_id`, `root_id`, `status` (queued/running/paused/completed/failed/cancelled), `files_seen`, `files_processed`, `last_checkpoint`, `started_at`, `updated_at`, `completed_at`, `error_summary`.
+`id`, `volume_id`, `root_id`, `root_path`, `status` (queued/running/paused/completed/failed/cancelled), `files_seen`, `files_processed`, `last_checkpoint`, `started_at`, `updated_at`, `completed_at`, `error_summary`.
 
 ### media_files
-`id`, `volume_id`, `relative_path`, `filename`, `extension`, `media_kind`, `format_family`, `size_bytes`, `mtime_ns`, `capture_datetime_original`, `capture_timezone_offset`, `camera_make`, `camera_model`, `width`, `height`, `orientation`, `metadata_status`, `hash_status`, `file_status`, `first_seen_at`, `last_scanned_at`.
+`id`, `volume_id`, `root_id`, `relative_path`, `last_seen_job_id`, `file_status`, `filename`, `extension`, `media_kind`, `format_family`, `size_bytes`, `mtime_ns`, `capture_datetime_original`, `capture_timezone_offset`, `camera_make`, `camera_model`, `width`, `height`, `orientation`, `metadata_status`, `hash_status`, `file_status`, `first_seen_at`, `last_scanned_at`.
 
-Unique constraint: `(volume_id, relative_path)`.
+Unique constraint: `(root_id, relative_path)`. `file_status` is `present` or `missing`; `last_seen_job_id` records the successful full scan that last observed the file.
 
 ### file_hashes
 `id`, `media_file_id` (unique FK), `algorithm` (sha256), `digest`, `calculated_at`, `file_size_at_hash`, `file_mtime_ns_at_hash`, `status`.
@@ -61,3 +61,15 @@ Unique constraint: `(volume_id, relative_path)`.
 `media_file_id` (PK/FK to media_files), `status`, `capture_datetime`, `source_tag`, `error`, `extracted_at`.
 
 This is an additive table created by SQLAlchemy metadata initialisation. Existing `media_files` rows and existing catalog data are not rewritten. Capture timestamps are stored as the parsed EXIF wall-clock value; the original source tag name is retained. Timezone offsets and camera/lens/dimension fields remain future work. For formal production migrations, this table must be represented in Alembic before schema evolution beyond this additive bootstrap.
+
+
+## Implemented scan-root semantics
+
+- A scan root is a selected directory and is identified within a volume by its canonical path.
+- `relative_path` is relative to that scan root, not to the physical volume mount.
+- The media identity is `(root_id, relative_path)`, so two roots may both contain `IMG_0001.JPG`.
+- Each scan starts from the beginning. Checkpoint-only continuation is not used for a scan that reconciles missing files.
+- A file becomes `missing` only when a complete scan of its own root succeeds and that scan did not observe the file.
+- A failed or unavailable root scan does not change existing file statuses.
+- Missing files remain in the catalogue for history; inventory export and migration selection should include only present files.
+- This implementation uses SQLAlchemy metadata creation for a fresh catalogue. Existing catalogues are not upgraded in place; recreate the catalogue database before using this version.

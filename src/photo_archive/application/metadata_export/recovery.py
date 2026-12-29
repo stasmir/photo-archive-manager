@@ -40,7 +40,7 @@ def _has_corrected_capture_time(path: Path, corrected: str) -> bool:
         return exif["Exif"].get(piexif.ExifIFD.DateTimeOriginal) == _exif_timestamp(
             corrected
         )
-    except Exception:
+    except (OSError, ValueError, KeyError, piexif.InvalidImageDataError):
         return False
 
 

@@ -129,6 +129,24 @@ health_columns[1].metric("Missing files", f"{health.missing_files:,}")
 health_columns[2].metric("Files without trusted hash", f"{health.files_without_hash:,}")
 health_columns[3].metric("Hash errors", f"{health.hash_errors:,}")
 health_columns[4].metric("Failed scans", f"{health.failed_scans:,}")
+online_capacity = [volume for volume in health.volumes if volume.mounted and volume.filesystem_free_bytes is not None]
+capacity_columns = st.columns(3)
+capacity_columns[0].metric(
+    "Connected filesystem capacity",
+    f"{sum(volume.filesystem_total_bytes or 0 for volume in online_capacity) / (1024 ** 4):,.2f} TB",
+)
+capacity_columns[1].metric(
+    "Free space on connected filesystems",
+    f"{sum(volume.filesystem_free_bytes or 0 for volume in online_capacity) / (1024 ** 4):,.2f} TB",
+)
+capacity_columns[2].metric(
+    "Connected filesystems below 10% free",
+    sum(
+        volume.filesystem_used_percent is not None
+        and volume.filesystem_used_percent >= 90
+        for volume in online_capacity
+    ),
+)
 if health.volumes:
     st.dataframe(
         [
@@ -139,7 +157,18 @@ if health.volumes:
                 "files": volume.file_count,
                 "present": volume.present_count,
                 "missing": volume.missing_count,
-                "size_gb": round(volume.total_bytes / (1024 ** 3), 2),
+                "catalogued_size_gb": round(volume.total_bytes / (1024 ** 3), 2),
+                "filesystem_total_gb": (
+                    round(volume.filesystem_total_bytes / (1024 ** 3), 2)
+                    if volume.filesystem_total_bytes is not None
+                    else None
+                ),
+                "filesystem_free_gb": (
+                    round(volume.filesystem_free_bytes / (1024 ** 3), 2)
+                    if volume.filesystem_free_bytes is not None
+                    else None
+                ),
+                "filesystem_used_percent": volume.filesystem_used_percent,
                 "hashed": volume.hashed_count,
                 "without_trusted_hash": volume.hash_missing_count,
                 "hash_errors": volume.hash_error_count,
@@ -153,7 +182,7 @@ if health.volumes:
     )
 st.caption(
     "Health is derived from the catalogue and last-known mount paths. "
-    "Offline disks retain their inventory counts; this report does not scan or modify media."
+    "Offline disks retain their inventory counts. Capacity is for the filesystem containing the last-known mount path and is shown only while mounted; it is not a per-folder quota. This report does not scan or modify media."
 )
 
 st.subheader("Catalog backup")

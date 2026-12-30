@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+import shutil
 
 from sqlalchemy import select
 
@@ -29,6 +30,9 @@ class VolumeHealth:
     present_count: int
     missing_count: int
     total_bytes: int
+    filesystem_total_bytes: int | None
+    filesystem_free_bytes: int | None
+    filesystem_used_percent: float | None
     hashed_count: int
     hash_missing_count: int
     hash_error_count: int
@@ -87,7 +91,13 @@ def build_archive_health_report(catalog: InventoryCatalog) -> ArchiveHealthRepor
             files = files_by_volume.get(volume.id, [])
             scans = scans_by_volume.get(volume.id, [])
             latest = scans[0] if scans else None
-            mounted = Path(volume.mount_path_last_seen).is_dir()
+            mount_path = Path(volume.mount_path_last_seen)
+            mounted = mount_path.is_dir()
+            try:
+                usage = shutil.disk_usage(mount_path) if mounted else None
+            except OSError:
+                mounted = False
+                usage = None
             present_count = sum(media.file_status == "present" for media, _ in files)
             missing_count = sum(media.file_status == "missing" for media, _ in files)
             hashed_count = sum(
@@ -116,6 +126,13 @@ def build_archive_health_report(catalog: InventoryCatalog) -> ArchiveHealthRepor
                     present_count=present_count,
                     missing_count=missing_count,
                     total_bytes=sum(media.size_bytes for media, _ in files),
+                    filesystem_total_bytes=usage.total if usage else None,
+                    filesystem_free_bytes=usage.free if usage else None,
+                    filesystem_used_percent=(
+                        round((usage.used / usage.total) * 100, 1)
+                        if usage and usage.total
+                        else None
+                    ),
                     hashed_count=hashed_count,
                     hash_missing_count=hash_missing_count,
                     hash_error_count=hash_error_count,

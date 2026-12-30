@@ -61,7 +61,7 @@ def test_backup_registry_reports_missing_and_mismatched_copies(tmp_path: Path) -
     assert result.missing == 0
 
 
-def test_backup_registry_reports_missing_copy_and_missing_baseline(tmp_path: Path) -> None:
+def test_backup_registry_reports_missing_backup_copies(tmp_path: Path) -> None:
     catalog, _source = _scanned_source(tmp_path)
     backup_root = tmp_path / "backup"
     backup_root.mkdir()
@@ -83,3 +83,24 @@ def test_backup_registry_refuses_source_overlap(tmp_path: Path) -> None:
         assert "overlap" in str(exc)
     else:
         raise AssertionError("Expected overlapping backup root to be rejected")
+
+
+
+def test_backup_registry_distinguishes_missing_source_hash_baseline(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    Image.new("RGB", (4, 4)).save(source / "photo.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "source-disk", source)
+    backup_root = tmp_path / "backup"
+    shutil.copytree(source, backup_root)
+    backup_set = register_backup_set(catalog, "source-disk", backup_root)
+
+    result = verify_backup_set(catalog, backup_set.id)
+
+    assert result.checked == 0
+    assert result.verified == 0
+    assert result.missing_baseline == 1
+    assert result.missing == 0

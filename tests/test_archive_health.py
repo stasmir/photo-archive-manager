@@ -37,6 +37,9 @@ def test_archive_health_report_preserves_offline_volume_inventory(tmp_path: Path
     assert volume.mounted is False
     assert volume.file_count == 1
     assert volume.missing_count == 1
+    assert volume.filesystem_total_bytes is None
+    assert volume.filesystem_free_bytes is None
+    assert volume.filesystem_used_percent is None
 
 
 def test_archive_health_report_counts_hash_coverage_and_failed_scans(
@@ -61,3 +64,25 @@ def test_archive_health_report_counts_hash_coverage_and_failed_scans(
     assert volume.hash_missing_count == 1
     assert volume.failed_scan_count == 1
     assert volume.latest_scan_status == "failed"
+
+
+
+def test_archive_health_reports_capacity_only_for_mounted_filesystems(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "disk"
+    root.mkdir()
+    Image.new("RGB", (4, 4)).save(root / "photo.jpg")
+    catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
+    run_inventory_scan(catalog, "disk-1", root)
+
+    report = build_archive_health_report(catalog)
+
+    volume = report.volumes[0]
+    assert volume.mounted is True
+    assert volume.filesystem_total_bytes is not None
+    assert volume.filesystem_total_bytes > 0
+    assert volume.filesystem_free_bytes is not None
+    assert 0 <= volume.filesystem_free_bytes <= volume.filesystem_total_bytes
+    assert volume.filesystem_used_percent is not None
+    assert 0 <= volume.filesystem_used_percent <= 100

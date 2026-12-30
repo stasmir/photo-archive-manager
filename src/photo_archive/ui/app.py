@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from photo_archive.application.backup.verification import verify_volume
+from photo_archive.application.backup.registry import register_backup_set, verify_backup_set
 from photo_archive.application.health.archive import build_archive_health_report
 from photo_archive.application.duplicates.service import find_exact_duplicates, hash_volume
 from photo_archive.application.migration.service import execute_migration, plan_migration
@@ -40,6 +41,8 @@ from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
     MigrationJobRecord,
+    BackupSetRecord,
+    BackupFileVerificationRecord,
     ScanJobRecord,
     VolumeRecord,
 )
@@ -212,6 +215,90 @@ if volumes:
     }
     selected_label = st.selectbox("Choose a volume to inspect", list(options))
     selected_id = options[selected_label]
+
+    st.subheader("Media backup registry")
+    st.caption(
+        "Register a directory mirror with the same relative folder structure as the source. "
+        "Registration does not copy files; verification reads the backup and compares it "
+        "with existing catalogue SHA-256 baselines."
+    )
+    backup_root_text = st.text_input(
+        "Backup directory for selected source volume",
+        placeholder="/Volumes/BackupDrive/PhotoArchive",
+        key=f"media_backup_root_{selected_id}",
+    )
+    backup_name = st.text_input(
+        "Backup name (optional)",
+        key=f"media_backup_name_{selected_id}",
+    )
+    if st.button("Register backup directory", key=f"register_media_backup_{selected_id}"):
+        try:
+            if not backup_root_text.strip():
+                raise ValueError("Enter an existing backup directory.")
+            registered = register_backup_set(
+                catalog,
+                selected_id,
+                Path(backup_root_text).expanduser(),
+                name=backup_name,
+            )
+            st.success(f"Backup directory registered: {registered.name}")
+        except (OSError, ValueError, SQLAlchemyError) as exc:
+            st.error(f"Backup directory could not be registered: {type(exc).__name__}: {exc}")
+
+    with catalog.session() as session:
+        backup_sets = session.scalars(
+            select(BackupSetRecord)
+            .where(BackupSetRecord.source_volume_id == selected_id)
+            .order_by(BackupSetRecord.created_at.desc())
+        ).all()
+    if backup_sets:
+        for backup_set in backup_sets:
+            st.markdown(f"**{backup_set.name}** · {backup_set.backup_root}")
+            st.caption(
+                f"Status: {backup_set.status} · Last verified: "
+                f"{backup_set.last_verified_at or 'Never'}"
+            )
+            if st.button(
+                "Verify backup against SHA-256",
+                key=f"verify_media_backup_{backup_set.id}",
+            ):
+                try:
+                    with st.spinner("Reading backup files and comparing SHA-256…"):
+                        result = verify_backup_set(catalog, backup_set.id)
+                    st.success(
+                        f"Verification: {result.verified:,} verified · "
+                        f"{result.missing:,} missing · {result.mismatched:,} mismatched · "
+                        f"{result.missing_baseline:,} without source baseline · "
+                        f"{result.errors:,} errors."
+                    )
+                except (OSError, ValueError, SQLAlchemyError) as exc:
+                    st.error(f"Backup verification failed: {type(exc).__name__}: {exc}")
+            with catalog.session() as session:
+                verification_rows = session.scalars(
+                    select(BackupFileVerificationRecord)
+                    .where(BackupFileVerificationRecord.backup_set_id == backup_set.id)
+                    .order_by(BackupFileVerificationRecord.relative_path)
+                ).all()
+            if verification_rows:
+                with st.expander("Latest per-file backup verification"):
+                    st.dataframe(
+                        [
+                            {
+                                "relative_path": row.relative_path,
+                                "status": row.status,
+                                "expected_sha256": row.expected_sha256 or "",
+                                "observed_sha256": row.observed_sha256 or "",
+                                "detail": row.detail or "",
+                                "checked_at": row.checked_at,
+                            }
+                            for row in verification_rows
+                        ],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+    else:
+        st.caption("No media backup directory is registered for this source volume.")
+
     with catalog.session() as session:
         jobs = session.scalars(
             select(ScanJobRecord)

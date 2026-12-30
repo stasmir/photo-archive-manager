@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from photo_archive.application.backup.verification import verify_volume
+from photo_archive.application.health.archive import build_archive_health_report
 from photo_archive.application.duplicates.service import find_exact_duplicates, hash_volume
 from photo_archive.application.migration.service import execute_migration, plan_migration
 from photo_archive.application.metadata.service import (
@@ -119,6 +120,41 @@ metric1, metric2, metric3 = st.columns(3)
 metric1.metric("Registered volumes", len(volumes))
 metric2.metric("Catalogued media files", f"{total_files:,}")
 metric3.metric("Catalogued size", f"{total_bytes / (1024 ** 3):,.1f} GB")
+
+st.subheader("Archive health")
+health = build_archive_health_report(catalog)
+health_columns = st.columns(5)
+health_columns[0].metric("Offline volumes", health.offline_volumes)
+health_columns[1].metric("Missing files", f"{health.missing_files:,}")
+health_columns[2].metric("Files without trusted hash", f"{health.files_without_hash:,}")
+health_columns[3].metric("Hash errors", f"{health.hash_errors:,}")
+health_columns[4].metric("Failed scans", f"{health.failed_scans:,}")
+if health.volumes:
+    st.dataframe(
+        [
+            {
+                "volume": volume.name,
+                "volume_id": volume.volume_id,
+                "availability": "Online" if volume.mounted else "Offline",
+                "files": volume.file_count,
+                "present": volume.present_count,
+                "missing": volume.missing_count,
+                "size_gb": round(volume.total_bytes / (1024 ** 3), 2),
+                "hashed": volume.hashed_count,
+                "without_trusted_hash": volume.hash_missing_count,
+                "hash_errors": volume.hash_error_count,
+                "failed_scans": volume.failed_scan_count,
+                "latest_scan": volume.latest_scan_status or "Not scanned",
+            }
+            for volume in health.volumes
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+st.caption(
+    "Health is derived from the catalogue and last-known mount paths. "
+    "Offline disks retain their inventory counts; this report does not scan or modify media."
+)
 
 st.subheader("Catalog backup")
 st.caption("Create a consistent SQLite backup. Choose a destination on a different physical disk where possible.")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -33,7 +34,7 @@ class VolumeHealth:
     hash_error_count: int
     failed_scan_count: int
     latest_scan_status: str | None
-    latest_scan_at: object | None
+    latest_scan_at: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +98,7 @@ def build_archive_health_report(catalog: InventoryCatalog) -> ArchiveHealthRepor
             )
             hash_missing_count = sum(
                 hash_record is None
-                or hash_record.status in {"pending", "missing", "not_hashed"}
+                or hash_record.status != "hashed"
                 or not hash_record.sha256
                 for _, hash_record in files
             )

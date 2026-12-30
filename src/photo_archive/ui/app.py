@@ -130,17 +130,10 @@ health_columns[2].metric("Files without trusted hash", f"{health.files_without_h
 health_columns[3].metric("Hash errors", f"{health.hash_errors:,}")
 health_columns[4].metric("Failed scans", f"{health.failed_scans:,}")
 online_capacity = [volume for volume in health.volumes if volume.mounted and volume.filesystem_free_bytes is not None]
-capacity_columns = st.columns(3)
-capacity_columns[0].metric(
-    "Connected filesystem capacity",
-    f"{sum(volume.filesystem_total_bytes or 0 for volume in online_capacity) / (1024 ** 4):,.2f} TB",
-)
+capacity_columns = st.columns(2)
+capacity_columns[0].metric("Mounted volumes with capacity data", len(online_capacity))
 capacity_columns[1].metric(
-    "Free space on connected filesystems",
-    f"{sum(volume.filesystem_free_bytes or 0 for volume in online_capacity) / (1024 ** 4):,.2f} TB",
-)
-capacity_columns[2].metric(
-    "Connected filesystems below 10% free",
+    "Mounted volumes below 10% free",
     sum(
         volume.filesystem_used_percent is not None
         and volume.filesystem_used_percent >= 90

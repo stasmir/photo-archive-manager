@@ -308,7 +308,7 @@ def execute_migration(plan: MigrationPlan, *, approved: bool = False, catalog: I
             if copied_size != item.size_bytes or digest != item.expected_sha256:
                 raise OSError("Copied file failed size or SHA-256 verification.")
             _publish_without_overwrite(temporary, destination)
-            temporary.unlink()
+            temporary.unlink(missing_ok=True)
             temporary = None
 
             # Verify the bytes read back from the actual destination, not only

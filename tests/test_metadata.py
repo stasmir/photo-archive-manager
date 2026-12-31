@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 from photo_archive.application.metadata.service import (
+
     MediaMetadataRecord,
     extract_volume_metadata,
 )

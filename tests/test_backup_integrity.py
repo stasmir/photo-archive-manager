@@ -6,6 +6,7 @@ from PIL import Image
 from photo_archive.application.backup.verification import verify_volume
 from photo_archive.application.duplicates.service import hash_volume
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.backup import backup_catalog, check_catalog_integrity
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
 
@@ -15,7 +16,7 @@ def test_catalog_backup_is_restorable_and_passes_integrity_check(tmp_path: Path)
     root.mkdir()
     Image.new("RGB", (3, 3)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     result = backup_catalog(catalog, tmp_path / "backups" / "catalog.sqlite3")
 
@@ -43,7 +44,7 @@ def test_verify_volume_checks_existing_sha256_baseline(tmp_path: Path) -> None:
     root.mkdir()
     Image.new("RGB", (3, 3)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
     hash_volume(catalog, "disk-1")
 
     report = verify_volume(catalog, "disk-1")
@@ -58,7 +59,7 @@ def test_verify_volume_reports_missing_hash_baseline(tmp_path: Path) -> None:
     root.mkdir()
     Image.new("RGB", (3, 3)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     report = verify_volume(catalog, "disk-1")
 

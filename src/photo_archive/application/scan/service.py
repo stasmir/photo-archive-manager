@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from photo_archive.infrastructure.database.catalog import InventoryCatalog
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
+from photo_archive.application.scan.ports import ScanCatalog, VolumeScanner
 
 
 def run_inventory_scan(
-    catalog: InventoryCatalog,
+    catalog: ScanCatalog,
+    scanner: VolumeScanner,
     volume_id: str,
     root: Path,
     *,
     volume_name: str = "",
 ) -> str:
-    """Run or resume an inventory scan and return its persistent job ID.
+    """Run an inventory scan using injected persistence and filesystem ports.
 
     The root is validated before a job is created. A missing/unmounted root
     therefore cannot be interpreted as an empty volume.
@@ -26,7 +26,6 @@ def run_inventory_scan(
     catalog.register_volume(volume_id, root, volume_name)
     job = catalog.start_or_resume_job(volume_id, root)
     try:
-        scanner = ReadOnlyFilesystemScanner()
         for candidate in scanner.scan(volume_id, root):
             catalog.save_candidate(job.id, candidate)
         catalog.finish_job(job.id)

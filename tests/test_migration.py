@@ -176,3 +176,15 @@ def test_replanning_skips_a_previously_verified_destination_and_records_history(
         assert second_job is not None and second_job.status == "completed"
         assert first_file is not None and first_file.status == "verified"
         assert second_file is not None and second_file.status == "verified"
+
+
+def test_publish_atomically_moves_complete_file_without_overwrite(tmp_path: Path) -> None:
+    temporary = tmp_path / ".photo.jpg.partial"
+    destination = tmp_path / "photo.jpg"
+    temporary.write_bytes(b"complete verified bytes")
+
+    migration_service._publish_without_overwrite(temporary, destination)
+
+    assert destination.read_bytes() == b"complete verified bytes"
+    assert not temporary.exists()
+

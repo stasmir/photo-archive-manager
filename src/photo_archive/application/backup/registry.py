@@ -51,17 +51,25 @@ def register_backup_set(
     supplied_root = backup_root.expanduser()
     if supplied_root.is_symlink():
         raise ValueError("Backup root must not be a symbolic link.")
-    root = supplied_root.resolve(strict=True)
-    if not root.is_dir():
-        raise ValueError("Backup root must be an existing directory.")
 
     with catalog.session() as session:
         volume = session.get(VolumeRecord, source_volume_id)
         if volume is None:
             raise ValueError(f"Unknown source volume: {source_volume_id}")
         source_root = Path(volume.mount_path_last_seen).expanduser().resolve(strict=False)
-        if root == source_root or root.is_relative_to(source_root) or source_root.is_relative_to(root):
+        candidate_root = supplied_root.resolve(strict=False)
+        if (
+            candidate_root == source_root
+            or candidate_root.is_relative_to(source_root)
+            or source_root.is_relative_to(candidate_root)
+        ):
             raise ValueError("Backup root must not overlap the source volume root.")
+
+    root = supplied_root.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Backup root must be an existing directory.")
+
+    with catalog.session() as session:
         existing = session.scalar(
             select(BackupSetRecord).where(
                 BackupSetRecord.source_volume_id == source_volume_id,

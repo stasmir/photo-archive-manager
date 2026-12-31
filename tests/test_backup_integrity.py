@@ -6,10 +6,9 @@ from PIL import Image
 from photo_archive.application.backup.verification import verify_volume
 from photo_archive.application.duplicates.service import hash_volume
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.backup import backup_catalog, check_catalog_integrity
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
-
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
 def test_catalog_backup_is_restorable_and_passes_integrity_check(tmp_path: Path) -> None:
     root = tmp_path / "disk"

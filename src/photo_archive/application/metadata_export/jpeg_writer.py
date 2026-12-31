@@ -101,21 +101,43 @@ def _write_and_verify_jpeg(source: Path, temporary: Path, corrected: str) -> tup
     return tuple(changed)
 
 
+def _atomic_publish_no_replace(temporary: Path, destination: Path) -> None:
+    """Atomically publish a complete file, failing if the destination exists.
+
+    Use native no-replace rename primitives so exFAT and other filesystems do
+    not need hard-link support and a crash cannot expose a partially copied file.
+    """
+    import ctypes
+    import errno
+    import sys
+
+    source = os.fsencode(temporary)
+    target = os.fsencode(destination)
+    if sys.platform == "darwin":
+        rename = ctypes.CDLL(None, use_errno=True).renamex_np
+        rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        result = rename(source, target, 0x00000004)  # RENAME_EXCL
+    elif sys.platform.startswith("linux"):
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        rename.restype = ctypes.c_int
+        result = rename(-100, source, -100, target, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    elif sys.platform == "win32":
+        # On Windows, os.rename fails rather than replacing an existing target.
+        os.rename(temporary, destination)
+        return
+    else:
+        raise OSError(errno.ENOTSUP, "Atomic no-replace publication is unsupported on this platform")
+
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), str(destination))
+
+
 def _publish_without_overwrite(temporary: Path, destination: Path) -> None:
-    """Publish bytes using exclusive creation; never replace an existing file."""
-    created = False
-    try:
-        with temporary.open("rb") as input_file, destination.open("xb") as output_file:
-            created = True
-            shutil.copyfileobj(input_file, output_file, _CHUNK_SIZE)
-            output_file.flush()
-            os.fsync(output_file.fileno())
-    except OSError:
-        if created:
-            destination.unlink(missing_ok=True)
-        raise
-
-
+    """Atomically publish a verified file without replacing an existing path."""
+    _atomic_publish_no_replace(temporary, destination)
 def execute_corrected_metadata_export(
     plan: MetadataExportPlan,
     catalog: InventoryCatalog,

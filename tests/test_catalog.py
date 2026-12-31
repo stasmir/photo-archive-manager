@@ -39,7 +39,7 @@ def test_catalog_directory_is_not_scanned(tmp_path: Path) -> None:
 
 
 def test_incomplete_scan_is_recorded_as_failed(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path
 ) -> None:
     from sqlalchemy import select
 
@@ -102,7 +102,7 @@ def test_completed_rescan_marks_deleted_and_renamed_files_missing_only_in_that_r
     run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", second)
     (first / "deleted.jpg").unlink()
     (first / "renamed-old.jpg").rename(first / "renamed-new.jpg")
-    run_inventory_scan(catalog, "volume-1", first)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", first)
 
     with catalog.session() as session:
         first_rows = session.scalars(
@@ -143,6 +143,7 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path) -> Non
             yield
 
     import pytest
+
     with pytest.raises(ScanIncompleteError):
         run_inventory_scan(catalog, FailingScanner(), "volume-1", root)
 

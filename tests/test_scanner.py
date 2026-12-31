@@ -99,3 +99,14 @@ def test_supported_media_stat_error_fails_scan(
 
     with pytest.raises(ScanIncompleteError, match="Cannot inspect media file"):
         list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path))
+
+
+def test_ignores_macos_appledouble_sidecars(tmp_path: Path) -> None:
+    (tmp_path / "IMG_1234.JPG").write_bytes(b"real photo")
+    (tmp_path / "._IMG_1234.JPG").write_bytes(b"appledouble metadata")
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested" / "._IMG_5678.NEF").write_bytes(b"appledouble metadata")
+
+    found = list(ReadOnlyFilesystemScanner().scan("disk-1", tmp_path))
+
+    assert [item.relative_path.as_posix() for item in found] == ["IMG_1234.JPG"]

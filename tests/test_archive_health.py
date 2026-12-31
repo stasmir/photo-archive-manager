@@ -4,6 +4,7 @@ from PIL import Image
 
 from photo_archive.application.health.archive import build_archive_health_report
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.catalog import (
     InventoryCatalog,
     MediaFileRecord,
@@ -15,7 +16,7 @@ def test_archive_health_report_preserves_offline_volume_inventory(tmp_path: Path
     root.mkdir()
     Image.new("RGB", (4, 4)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root, volume_name="Photo disk")
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root, volume_name="Photo disk")
 
     # Simulate disconnection: the last-known mount path disappears.
     disconnected = tmp_path / "disk-disconnected"
@@ -49,7 +50,7 @@ def test_archive_health_report_counts_hash_coverage_and_failed_scans(
     root.mkdir()
     Image.new("RGB", (4, 4)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     job = catalog.start_or_resume_job("disk-1", root)
     catalog.finish_job(job.id, error="synthetic scan failure")
@@ -74,7 +75,7 @@ def test_archive_health_reports_capacity_only_for_mounted_filesystems(
     root.mkdir()
     Image.new("RGB", (4, 4)).save(root / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     report = build_archive_health_report(catalog)
 

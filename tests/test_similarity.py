@@ -3,8 +3,9 @@ from pathlib import Path
 from PIL import Image
 
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.application.similarity.service import (
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
+
     find_similar_images,
     hash_volume_for_similarity,
     perceptual_hash_file,

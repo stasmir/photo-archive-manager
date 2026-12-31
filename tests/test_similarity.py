@@ -3,6 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.application.similarity.service import (
     find_similar_images,
     hash_volume_for_similarity,
@@ -24,7 +25,7 @@ def test_similar_image_candidates_are_review_pairs(tmp_path: Path) -> None:
     Image.new("RGB", (128, 96), "navy").save(root / "two.jpg")
     Image.new("RGB", (128, 96), "yellow").save(root / "different.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     summary = hash_volume_for_similarity(catalog, "disk-1")
     pairs = find_similar_images(catalog, "disk-1", max_distance=0)
@@ -39,7 +40,7 @@ def test_non_raster_media_is_skipped(tmp_path: Path) -> None:
     root.mkdir()
     (root / "camera.nef").write_bytes(b"not a raster image")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     summary = hash_volume_for_similarity(catalog, "disk-1")
 
@@ -95,7 +96,7 @@ def test_similarity_reviews_persist_and_follow_current_hashes(tmp_path: Path) ->
     Image.new("RGB", (128, 96), "navy").save(root / "one.jpg")
     Image.new("RGB", (128, 96), "navy").save(root / "two.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
     hash_volume_for_similarity(catalog, "disk-1")
     pairs = find_similar_images(catalog, "disk-1", max_distance=0)
     pair = next(pair for pair in pairs if {pair.left[1], pair.right[1]} == {"one.jpg", "two.jpg"})
@@ -119,7 +120,7 @@ def test_similarity_review_rejects_unknown_label(tmp_path: Path) -> None:
     Image.new("RGB", (128, 96), "navy").save(root / "one.jpg")
     Image.new("RGB", (128, 96), "navy").save(root / "two.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
     hash_volume_for_similarity(catalog, "disk-1")
     pair = find_similar_images(catalog, "disk-1", max_distance=0)[0]
 

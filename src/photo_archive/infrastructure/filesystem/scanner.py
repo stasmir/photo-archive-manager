@@ -83,6 +83,10 @@ class ReadOnlyFilesystemScanner:
                 )
                 for filename in sorted(filenames):
                     absolute_path = current / filename
+                    # macOS writes AppleDouble metadata sidecars (._name.ext) on
+                    # filesystems that cannot store resource forks. They are not media.
+                    if filename.startswith("._"):
+                        continue
                     extension = absolute_path.suffix.lower()
                     if extension in IMAGE_EXTENSIONS:
                         media_kind = "image"

@@ -211,7 +211,9 @@ class InventoryCatalog:
         database_path.parent.mkdir(parents=True, exist_ok=True)
         self.engine = create_engine(f"sqlite:///{database_path}", future=True)
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)
-        Base.metadata.create_all(self.engine)
+        from photo_archive.infrastructure.database.schema import upgrade_schema
+
+        upgrade_schema(self.engine)
 
     def session(self) -> Session:
         return self._sessions()

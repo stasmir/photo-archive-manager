@@ -152,3 +152,61 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkey
     with catalog.session() as session:
         row = session.scalar(select(MediaFileRecord))
         assert row is not None and row.file_status == "present"
+
+def test_fresh_catalog_is_initialized_by_alembic(tmp_path: Path) -> None:
+    from sqlalchemy import inspect
+
+    catalog = InventoryCatalog(tmp_path / "fresh.sqlite3")
+
+    assert "alembic_version" in inspect(catalog.engine).get_table_names()
+    assert set(inspect(catalog.engine).get_table_names()) >= {"volumes", "media_files"}
+
+
+def test_existing_legacy_catalog_is_stamped_without_losing_data(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import create_engine, inspect, select
+
+    from photo_archive.infrastructure.database.catalog import Base, VolumeRecord
+
+    database_path = tmp_path / "legacy.sqlite3"
+    engine = create_engine(f"sqlite:///{database_path}")
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            VolumeRecord.__table__.insert().values(
+                id="legacy-volume",
+                volume_name="Legacy disk",
+                mount_path_last_seen="/archive",
+                status="online",
+                first_seen_at=datetime.now(UTC),
+                last_seen_at=datetime.now(UTC),
+            )
+        )
+    engine.dispose()
+
+    catalog = InventoryCatalog(database_path)
+
+    with catalog.session() as session:
+        volume = session.scalar(select(VolumeRecord).where(VolumeRecord.id == "legacy-volume"))
+        assert volume is not None
+        assert volume.volume_name == "Legacy disk"
+    assert "alembic_version" in inspect(catalog.engine).get_table_names()
+
+
+def test_unknown_partial_catalog_is_not_modified(tmp_path: Path) -> None:
+    import pytest
+    from sqlalchemy import create_engine, inspect, text
+
+    from photo_archive.infrastructure.database.schema import upgrade_schema
+
+    database_path = tmp_path / "partial.sqlite3"
+    engine = create_engine(f"sqlite:///{database_path}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE unrelated (id INTEGER PRIMARY KEY)"))
+
+    with pytest.raises(RuntimeError, match="incomplete or unknown"):
+        upgrade_schema(engine)
+
+    assert inspect(engine).get_table_names() == ["unrelated"]
+    engine.dispose()

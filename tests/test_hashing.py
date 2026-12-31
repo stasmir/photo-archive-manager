@@ -5,6 +5,7 @@ from photo_archive.application.duplicates.service import (
     hash_volume,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
 from photo_archive.infrastructure.hashing.sha256 import sha256_file
 
@@ -26,7 +27,7 @@ def test_finds_only_byte_identical_files(tmp_path: Path) -> None:
     (root / "folder" / "copy-b.nef").write_bytes(b"same bytes")
     (root / "different.jpg").write_bytes(b"other data")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     summary = hash_volume(catalog, "disk-1")
     groups = find_exact_duplicates(catalog, "disk-1")
@@ -44,7 +45,7 @@ def test_hashing_is_idempotent_and_detects_changed_since_scan(tmp_path: Path) ->
     photo = root / "photo.jpg"
     photo.write_bytes(b"initial")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     first = hash_volume(catalog, "disk-1")
     second = hash_volume(catalog, "disk-1")
@@ -64,7 +65,7 @@ def test_hashing_does_not_modify_source_file(tmp_path: Path) -> None:
     photo.write_bytes(b"source bytes")
     before = (photo.read_bytes(), photo.stat().st_mtime_ns)
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     hash_volume(catalog, "disk-1")
 

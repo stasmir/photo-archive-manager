@@ -216,7 +216,7 @@ def execute_corrected_metadata_export(
                     raise OSError("Source changed while the JPEG copy was being prepared.")
                 output_hash = _sha256(temporary)
                 _publish_without_overwrite(temporary, destination)
-                temporary.unlink()
+                temporary.unlink(missing_ok=True)
                 temporary = None
                 if _sha256(destination) != output_hash:
                     destination.unlink(missing_ok=True)

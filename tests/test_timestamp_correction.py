@@ -4,6 +4,7 @@ from PIL import Image
 
 from photo_archive.application.metadata.service import extract_volume_metadata
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.application.timestamp_correction.service import (
     apply_timestamp_correction,
     corrected_timestamp_for_file,
@@ -27,7 +28,7 @@ def test_scoped_timestamp_correction_preview_apply_and_undo(tmp_path: Path, monk
         _jpeg(folder / name)
 
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     def fake_extract(path: Path) -> CaptureMetadata:
         number = int(path.stem.split("_")[1])

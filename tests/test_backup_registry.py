@@ -19,7 +19,7 @@ def _scanned_source(tmp_path: Path) -> tuple[InventoryCatalog, Path]:
     source.mkdir()
     Image.new("RGB", (8, 8), (30, 90, 140)).save(source / "photo.jpg")
     (source / "nested").mkdir()
-    (source / "nested" / "notes.txt").write_text("archive sidecar", encoding="utf-8")
+    Image.new("RGB", (9, 9), (140, 90, 30)).save(source / "nested" / "second.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
     run_inventory_scan(catalog, "source-disk", source, volume_name="Photo archive")
     hash_volume(catalog, "source-disk")
@@ -50,7 +50,7 @@ def test_backup_registry_reports_missing_and_mismatched_copies(tmp_path: Path) -
     backup_root.mkdir()
     shutil.copy2(source / "photo.jpg", backup_root / "photo.jpg")
     (backup_root / "nested").mkdir()
-    (backup_root / "nested" / "notes.txt").write_text("wrong contents", encoding="utf-8")
+    (backup_root / "nested" / "second.jpg").write_text("wrong contents", encoding="utf-8")
 
     backup_set = register_backup_set(catalog, "source-disk", backup_root)
     result = verify_backup_set(catalog, backup_set.id)

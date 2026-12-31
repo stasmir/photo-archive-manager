@@ -4,8 +4,9 @@ from PIL import Image
 
 from photo_archive.application.health.archive import build_archive_health_report
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.catalog import (
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
+
     InventoryCatalog,
     MediaFileRecord,
 )

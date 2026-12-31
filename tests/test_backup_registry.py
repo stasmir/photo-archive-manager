@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from photo_archive.application.backup.registry import (
+
     register_backup_set,
     verify_backup_set,
 )

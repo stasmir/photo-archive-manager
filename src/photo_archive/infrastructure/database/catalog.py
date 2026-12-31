@@ -166,6 +166,43 @@ class MigrationFileRecord(Base):
     error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 
 
+class BackupSetRecord(Base):
+    """Explicit mapping from one source volume to a mirrored backup directory."""
+
+    __tablename__ = "backup_sets"
+    __table_args__ = (
+        UniqueConstraint("source_volume_id", "backup_root", name="uq_backup_source_root"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    source_volume_id: Mapped[str] = mapped_column(ForeignKey("volumes.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    backup_root: Mapped[str] = mapped_column(String(4096))
+    status: Mapped[str] = mapped_column(String(32), default="registered")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BackupFileVerificationRecord(Base):
+    """Latest verification result for one catalogued file in a backup set."""
+
+    __tablename__ = "backup_file_verifications"
+    __table_args__ = (
+        UniqueConstraint("backup_set_id", "media_file_id", name="uq_backup_file_verification"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    backup_set_id: Mapped[str] = mapped_column(ForeignKey("backup_sets.id"), index=True)
+    media_file_id: Mapped[int] = mapped_column(ForeignKey("media_files.id"), index=True)
+    relative_path: Mapped[str] = mapped_column(String(4096))
+    expected_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    observed_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    detail: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class InventoryCatalog:
     """Owns catalog sessions and idempotent inventory upserts."""
 

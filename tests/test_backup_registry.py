@@ -6,14 +6,13 @@ from pathlib import Path
 from PIL import Image
 
 from photo_archive.application.backup.registry import (
-
     register_backup_set,
     verify_backup_set,
 )
 from photo_archive.application.duplicates.service import hash_volume
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
 
 def _scanned_source(tmp_path: Path) -> tuple[InventoryCatalog, Path]:

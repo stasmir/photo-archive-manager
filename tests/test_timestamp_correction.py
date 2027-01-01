@@ -5,8 +5,6 @@ from PIL import Image
 from photo_archive.application.metadata.service import extract_volume_metadata
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.application.timestamp_correction.service import (
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
-
     apply_timestamp_correction,
     corrected_timestamp_for_file,
     disable_timestamp_correction,
@@ -14,6 +12,7 @@ from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemSc
     update_timestamp_correction_offset,
 )
 from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
 
 

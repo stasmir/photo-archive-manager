@@ -1,13 +1,12 @@
 from pathlib import Path
 
 from photo_archive.application.duplicates.service import (
-
     find_exact_duplicates,
     hash_volume,
 )
 from photo_archive.application.scan.service import run_inventory_scan
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.hashing.sha256 import sha256_file
 
 

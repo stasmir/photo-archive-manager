@@ -12,6 +12,7 @@ from photo_archive.application.backup.registry import (
 from photo_archive.application.duplicates.service import hash_volume
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
 
 def _scanned_source(tmp_path: Path) -> tuple[InventoryCatalog, Path]:
@@ -21,7 +22,7 @@ def _scanned_source(tmp_path: Path) -> tuple[InventoryCatalog, Path]:
     (source / "nested").mkdir()
     Image.new("RGB", (9, 9), (140, 90, 30)).save(source / "nested" / "second.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "source-disk", source, volume_name="Photo archive")
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "source-disk", source, volume_name="Photo archive")
     hash_volume(catalog, "source-disk")
     return catalog, source
 
@@ -93,7 +94,7 @@ def test_backup_registry_distinguishes_missing_source_hash_baseline(
     source.mkdir()
     Image.new("RGB", (4, 4)).save(source / "photo.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "source-disk", source)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "source-disk", source)
     backup_root = tmp_path / "backup"
     shutil.copytree(source, backup_root)
     backup_set = register_backup_set(catalog, "source-disk", backup_root)

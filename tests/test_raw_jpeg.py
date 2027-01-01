@@ -6,6 +6,7 @@ from photo_archive.application.metadata.service import extract_volume_metadata
 from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
 
 
@@ -15,7 +16,7 @@ def test_raw_jpeg_pair_requires_matching_capture_metadata(tmp_path: Path, monkey
     for name in ("DSC_0001.NEF", "DSC_0001.JPG", "DSC_0002.NEF", "DSC_0002.JPG"):
         Image.new("RGB", (2, 2)).save(root / name, format="JPEG")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     import photo_archive.application.metadata.service as metadata_service
 

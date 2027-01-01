@@ -43,6 +43,23 @@ class CaptureMetadata:
 ```
 
 ## Scanner
+
+The implemented inventory scan use case accepts application-owned `ScanCatalog`
+and `VolumeScanner` ports. The UI composition root supplies the SQLAlchemy-backed
+catalog and read-only filesystem scanner adapters; the application service does not
+import either infrastructure implementation.
+
+```python
+def run_inventory_scan(
+    catalog: ScanCatalog,
+    scanner: VolumeScanner,
+    volume_id: str,
+    root: Path,
+    *,
+    volume_name: str = "",
+) -> str: ...
+```
+
 ```python
 class VolumeScanner(Protocol):
     def scan(self, volume: VolumeRef, root: Path, *, resume: bool = True):

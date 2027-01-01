@@ -23,6 +23,7 @@ from photo_archive.application.metadata.service import (
     extract_volume_metadata,
 )
 from photo_archive.application.scan.service import run_inventory_scan
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.application.timestamp_correction.service import corrected_timestamps_for_volume
 from photo_archive.application.raw_jpeg.service import find_raw_jpeg_pairs
 from photo_archive.application.similarity.service import (
@@ -109,7 +110,10 @@ if scan_submitted:
             raise ValueError("Enter a stable volume identifier so rescans update the same catalog record.")
         scan_root = validate_scan_root(root_text)
         with st.spinner("Scanning selected volume…"):
-            job_id = run_inventory_scan(catalog, volume_id.strip(), scan_root, volume_name=volume_name.strip())
+            job_id = run_inventory_scan(
+                catalog, ReadOnlyFilesystemScanner(), volume_id.strip(), scan_root,
+                volume_name=volume_name.strip(),
+            )
         st.success(f"Scan completed. Job ID: {job_id}")
     except (OSError, ValueError, SQLAlchemyError) as exc:
         st.error(f"Scan did not complete: {type(exc).__name__}: {exc}")

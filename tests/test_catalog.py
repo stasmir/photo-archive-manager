@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
 
 def test_scan_persists_and_rescan_updates_without_duplicate_rows(tmp_path: Path) -> None:
@@ -13,9 +14,9 @@ def test_scan_persists_and_rescan_updates_without_duplicate_rows(tmp_path: Path)
     photo.write_bytes(b"first")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
 
-    first_job = run_inventory_scan(catalog, "volume-1", root, volume_name="Test disk")
+    first_job = run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", root, volume_name="Test disk")
     photo.write_bytes(b"second-version")
-    second_job = run_inventory_scan(catalog, "volume-1", root, volume_name="Test disk")
+    second_job = run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", root, volume_name="Test disk")
 
     rows = catalog.export_rows("volume-1")
     assert first_job != second_job
@@ -31,18 +32,17 @@ def test_catalog_directory_is_not_scanned(tmp_path: Path) -> None:
     (root / "actual.jpg").write_bytes(b"media")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
 
-    run_inventory_scan(catalog, "volume-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", root)
 
     assert [row["filename"] for row in catalog.export_rows("volume-1")] == ["actual.jpg"]
 
 
 
 def test_incomplete_scan_is_recorded_as_failed(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path
 ) -> None:
     from sqlalchemy import select
 
-    from photo_archive.application.scan import service
     from photo_archive.infrastructure.database.catalog import ScanJobRecord
     from photo_archive.infrastructure.filesystem.scanner import ScanIncompleteError
 
@@ -55,12 +55,11 @@ def test_incomplete_scan_is_recorded_as_failed(
             raise ScanIncompleteError("permission denied")
             yield  # pragma: no cover - make this a generator
 
-    monkeypatch.setattr(service, "ReadOnlyFilesystemScanner", FailingScanner)
 
     import pytest
 
     with pytest.raises(ScanIncompleteError, match="permission denied"):
-        service.run_inventory_scan(catalog, "volume-1", root)
+        run_inventory_scan(catalog, FailingScanner(), "volume-1", root)
 
     with catalog.session() as session:
         job = session.scalar(select(ScanJobRecord))
@@ -79,8 +78,8 @@ def test_two_roots_on_one_volume_keep_same_named_files_separate(tmp_path: Path) 
     (second / "IMG_0001.JPG").write_bytes(b"second image")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
 
-    run_inventory_scan(catalog, "volume-1", first)
-    run_inventory_scan(catalog, "volume-1", second)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", first)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", second)
 
     with catalog.session() as session:
         rows = session.scalars(select(MediaFileRecord).order_by(MediaFileRecord.root_id)).all()
@@ -99,11 +98,11 @@ def test_completed_rescan_marks_deleted_and_renamed_files_missing_only_in_that_r
     (second / "deleted.jpg").write_bytes(b"keep")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
 
-    run_inventory_scan(catalog, "volume-1", first)
-    run_inventory_scan(catalog, "volume-1", second)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", first)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", second)
     (first / "deleted.jpg").unlink()
     (first / "renamed-old.jpg").rename(first / "renamed-new.jpg")
-    run_inventory_scan(catalog, "volume-1", first)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", first)
 
     with catalog.session() as session:
         first_rows = session.scalars(
@@ -127,8 +126,7 @@ def test_completed_rescan_marks_deleted_and_renamed_files_missing_only_in_that_r
         assert second_row.file_status == "present"
 
 
-def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkeypatch) -> None:
-    from photo_archive.application.scan import service
+def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path) -> None:
     from photo_archive.infrastructure.filesystem.scanner import ScanIncompleteError
 
     root = tmp_path / "disk"
@@ -136,7 +134,7 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkey
     photo = root / "photo.jpg"
     photo.write_bytes(b"keep")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "volume-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "volume-1", root)
     photo.unlink()
 
     class FailingScanner:
@@ -144,10 +142,10 @@ def test_failed_scan_does_not_mark_previous_files_missing(tmp_path: Path, monkey
             raise ScanIncompleteError("permission denied")
             yield
 
-    monkeypatch.setattr(service, "ReadOnlyFilesystemScanner", FailingScanner)
     import pytest
+
     with pytest.raises(ScanIncompleteError):
-        service.run_inventory_scan(catalog, "volume-1", root)
+        run_inventory_scan(catalog, FailingScanner(), "volume-1", root)
 
     with catalog.session() as session:
         row = session.scalar(select(MediaFileRecord))

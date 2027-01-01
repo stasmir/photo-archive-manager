@@ -8,6 +8,7 @@ from photo_archive.application.metadata.service import (
 )
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import InventoryCatalog, MediaFileRecord
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.metadata.exif_reader import extract_capture_metadata
 
 
@@ -72,7 +73,7 @@ def test_metadata_is_persisted_for_catalogued_files(tmp_path: Path, monkeypatch)
     _write_jpeg(root / "dated.jpg", capture_date="2020:01:02 03:04:05")
     _write_jpeg(root / "undated.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     import photo_archive.application.metadata.service as metadata_service
     from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
@@ -94,7 +95,7 @@ def test_metadata_error_for_one_file_does_not_stop_remaining_files(
     _write_jpeg(root / "broken.jpg")
     _write_jpeg(root / "healthy.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     import photo_archive.application.metadata.service as metadata_service
     from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
@@ -159,7 +160,7 @@ def test_camera_metadata_is_persisted_separately(tmp_path: Path, monkeypatch) ->
     root.mkdir()
     _write_jpeg(root / "camera.jpg")
     catalog = InventoryCatalog(tmp_path / "catalog.sqlite3")
-    run_inventory_scan(catalog, "disk-1", root)
+    run_inventory_scan(catalog, ReadOnlyFilesystemScanner(), "disk-1", root)
 
     monkeypatch.setattr(
         "photo_archive.application.metadata.service.extract_capture_metadata",

@@ -9,6 +9,7 @@ from photo_archive.infrastructure.database.catalog import InventoryCatalog
 from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 from photo_archive.infrastructure.metadata.exif_reader import CaptureMetadata
 
+
 def test_raw_jpeg_pair_requires_matching_capture_metadata(tmp_path: Path, monkeypatch) -> None:
     root = tmp_path / "disk"
     root.mkdir()

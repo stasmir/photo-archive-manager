@@ -10,6 +10,7 @@ from photo_archive.infrastructure.database.backup import backup_catalog, check_c
 from photo_archive.infrastructure.database.catalog import InventoryCatalog
 from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
+
 def test_catalog_backup_is_restorable_and_passes_integrity_check(tmp_path: Path) -> None:
     root = tmp_path / "disk"
     root.mkdir()

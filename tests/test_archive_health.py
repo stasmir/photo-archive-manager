@@ -5,11 +5,10 @@ from PIL import Image
 from photo_archive.application.health.archive import build_archive_health_report
 from photo_archive.application.scan.service import run_inventory_scan
 from photo_archive.infrastructure.database.catalog import (
-from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
-
     InventoryCatalog,
     MediaFileRecord,
 )
+from photo_archive.infrastructure.filesystem.scanner import ReadOnlyFilesystemScanner
 
 
 def test_archive_health_report_preserves_offline_volume_inventory(tmp_path: Path) -> None:
